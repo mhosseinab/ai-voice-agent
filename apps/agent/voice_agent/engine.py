@@ -1042,7 +1042,7 @@ class SessionManager:
                 "project_budget_usd": self.settings.max_project_cost_usd, "session_budget_usd": self.settings.max_session_cost_usd,
                 "speech_cost_excluded": self.settings.speech_provider == "qwen", "estimated": True}
 
-    async def create(self, transport="browser", mode=None, sample_rate=24000, voice_provider=None, voice_model=None, variant="live"):
+    async def create(self, transport="browser", mode=None, sample_rate=24000, voice_provider=None, voice_model=None, variant="live", language=None):
         async with self.lock:
             if self._active():
                 raise BusyError("One conversation is already active. Stop it before starting another.")
@@ -1056,13 +1056,17 @@ class SessionManager:
             if variant == "draft" and draft is None:
                 raise ValueError("There are no draft changes to try. Edit Knowledge or Agent first.")
             tested = draft or self.agent_configuration
-            if self._apply_configuration(tested, "draft" if draft else "live"):
+            override = language if transport == "browser" and language in {"fa", "en"} and language != tested.language else None
+            if override:
+                # Applied like a draft: this session only, restored when it ends.
+                tested = tested.model_copy(update={"language": override})
+            if self._apply_configuration(tested, "draft" if draft or override else "live"):
                 self._reset_filler()
             model = voice_model or self.settings.live_model
             session_id = uuid.uuid4().hex
             config = {**self.settings.safe_config(), "voice_provider": selected, "live_model": model,
                       "configuration_revision": self.agent_configuration.revision,
-                      "configuration_variant": "draft" if draft else "live",
+                      "configuration_variant": "draft" if draft else "live", "language_override": override,
                       "manner": tested.manner, "reply_timing": tested.reply_timing,
                       "business_document_titles": [doc.title for doc in tested.documents],
                       "business_name": self.business.info["name"], "business_sample_data": self.business.info.get("sample_data", False),

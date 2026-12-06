@@ -30,6 +30,7 @@ export function VoiceLab({ voice, console: c, variant, setVariant, onNavigate, o
   onNavigate: (page: 'agent' | 'conversations') => void; onGoLive: () => void;
 }) {
   const [demoText, setDemoText] = useState('');
+  const [testLanguage, setTestLanguage] = useState<'fa' | 'en' | null>(null);
   const transcriptEnd = useRef<HTMLDivElement>(null);
   const demo = (voice.session?.mode ?? voice.health?.mode) !== 'live';
   const phone = voice.session?.transport === 'phone';
@@ -39,7 +40,18 @@ export function VoiceLab({ voice, console: c, variant, setVariant, onNavigate, o
   const liveVoice = (active ? voice.session?.config.voice_provider : voice.voiceProvider) === 'gpt_live';
   const testing = active || voice.status === 'ended' ? (voice.session?.config.configuration_variant === 'draft' ? 'draft' : 'live') : variant;
   const tested: AgentConfig | null = testing === 'draft' ? c.working : c.live;
-  const language = tested?.language ?? 'en';
+  const profiles = voice.health?.voice_profiles ?? [];
+  const engine = profiles.find(p => p.id === voice.voiceProvider);
+  const supports = (lang: string) => !engine?.languages || engine.languages.includes(lang);
+  const sessionLanguage = voice.session?.config.language as 'fa' | 'en' | undefined;
+  const chosen = testLanguage ?? tested?.language ?? 'en';
+  // During or after a conversation, show what it actually used.
+  const language: 'fa' | 'en' = (active || voice.status === 'ended') && sessionLanguage ? sessionLanguage : supports(chosen) ? chosen : 'en';
+  const pickEngine = (id: string) => {
+    voice.selectVoiceProvider(id);
+    const next = profiles.find(p => p.id === id);
+    if (next?.languages && !next.languages.includes(language)) setTestLanguage(next.languages[0] as 'fa' | 'en');
+  };
   const m = voice.metrics;
   useEffect(() => { transcriptEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [voice.turns]);
   useEffect(() => { if (voice.status === 'ended') { void c.loadCalls(); void c.loadUsage(); } }, [voice.status]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -67,6 +79,16 @@ export function VoiceLab({ voice, console: c, variant, setVariant, onNavigate, o
       </div>
     </PageHeading>
 
+    {!demo && <div className="test-setup" aria-label="Test setup">
+      <div className="setup-group"><span className="setup-label">VOICE ENGINE</span><div className="segmented" role="radiogroup" aria-label="Voice engine">
+        {profiles.map(p => <button key={p.id} role="radio" aria-checked={voice.voiceProvider === p.id} className={cn(voice.voiceProvider === p.id && 'selected')} disabled={showStop || voice.busy} title={p.ready ? undefined : p.reason} onClick={() => pickEngine(p.id)}>{p.id === 'gpt_live' ? 'GPT-Live' : 'Qwen'}{!p.ready && <span className="not-ready">not set up</span>}</button>)}
+      </div></div>
+      <div className="setup-group"><span className="setup-label">LANGUAGE</span><div className="segmented" role="radiogroup" aria-label="Language">
+        {(['fa', 'en'] as const).map(id => <button key={id} role="radio" aria-checked={language === id} className={cn(language === id && 'selected')} disabled={showStop || voice.busy || !supports(id)} title={supports(id) ? undefined : 'Farsi needs GPT-Live'} onClick={() => setTestLanguage(id)}>{id === 'fa' ? 'فارسی · Farsi' : 'English'}</button>)}
+      </div></div>
+      <span className="setup-note">{!supports('fa') ? 'Farsi needs GPT-Live' : tested && language !== tested.language ? `For this test only · your agent is set to ${LANGUAGES[tested.language]}` : 'For this test only · Qwen speaks English only'}</span>
+    </div>}
+
     <div className="workspace-grid">
       <div className="primary-column">
         <section className={cn('voice-card', active && 'session-active')}>
@@ -75,7 +97,7 @@ export function VoiceLab({ voice, console: c, variant, setVariant, onNavigate, o
             <h2>{phone && voice.status === 'listening' ? 'Listening on the call.' : title}</h2><p>{phone ? 'The caller is on the phone. You can follow along and interrupt from here.' : description}</p></div>
           <Signal level={voice.level} active={active && !voice.muted && !demo && !phone} sample={demo && active && ['thinking', 'speaking'].includes(voice.status)} />
           <div className="voice-actions">
-            {!showStop ? <Button className="start-session" onClick={() => void voice.start(testing)} disabled={voice.busy || voice.healthError || !voice.ready || (testing === 'draft' && !c.hasDraft)}>
+            {!showStop ? <Button className="start-session" onClick={() => void voice.start(testing, demo ? undefined : language)} disabled={voice.busy || voice.healthError || !voice.ready || (testing === 'draft' && !c.hasDraft)}>
               {voice.busy ? <LoaderCircle size={17} className="spin" /> : demo ? <Play size={16} fill="currentColor" /> : <AudioLines size={16} />}{demo ? 'Start sample conversation' : 'Start talking'}</Button> : <>
               {voice.status === 'paused' ? <Button className="start-session" onClick={() => void voice.resume()} disabled={voice.busy}><Play size={16} />Resume</Button>
                 : <Button className="control-button" variant="secondary" onClick={voice.toggleMute} disabled={demo || phone || voice.busy} aria-pressed={voice.muted}>{voice.muted ? <MicOff size={17} /> : <Mic size={17} />}{voice.muted ? 'Unmute' : 'Mute'}</Button>}
@@ -85,7 +107,7 @@ export function VoiceLab({ voice, console: c, variant, setVariant, onNavigate, o
           </div>
           <div className="voice-footnote">{!voice.ready && !voice.healthError && !demo ? <><Info size={12} />The voice engine isn’t set up yet. Details are in Advanced settings.</> : demo ? <><Keyboard size={12} />Sample mode · typed text, no microphone or audio</> : phone ? <><Phone size={12} />Phone audio · your microphone is off</> : <><Headphones size={13} />Headphones recommended · audio is never stored</>}</div>
           <div className="voice-card-bottom">
-            <span className="voice-settings">{tested ? <>{LANGUAGES[tested.language]}<i />Voice · {titleCase(tested.voice)}<i />{MANNERS[tested.manner][0]}<i />Replies: {TIMINGS[tested.reply_timing][0].toLowerCase()}</> : 'Loading your settings…'}</span>
+            <span className="voice-settings">{tested ? <>{LANGUAGES[language]}<i />Voice · {titleCase(tested.voice)}<i />{MANNERS[tested.manner][0]}<i />Replies: {TIMINGS[tested.reply_timing][0].toLowerCase()}</> : 'Loading your settings…'}</span>
             <button className="voice-link" onClick={() => onNavigate('agent')}>Change in Agent <ArrowRight size={12} /></button>
           </div>
         </section>

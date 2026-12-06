@@ -4,7 +4,7 @@ The dashboard is organized for non-technical operators:
 
 | Page | What it is for |
 | --- | --- |
-| **Voice lab** | Talk to **Your draft** or the **Live version** before callers hear a change. Shows reply speed, its breakdown and the estimated session cost with this month's tracked spend against the project budget. |
+| **Voice lab** | Talk to **Your draft** or the **Live version** before callers hear a change. **Voice engine** switches between GPT-Live and Qwen (remembered in this browser); **Language** picks Farsi or English for that test only, without changing saved settings. Qwen is English-only, so Farsi is disabled while Qwen is selected. Shows reply speed, its breakdown and the estimated session cost with this month's tracked spend against the project budget. |
 | **Conversations** | Every saved conversation. **Needs a look** lists calls where the agent didn't know an answer, an action failed or the call was cut short. **Add the answer** teaches the agent; **Not needed** marks the call handled. Transcripts and per-call summaries come from saved events; audio is never stored, so there is no playback. |
 | **Knowledge** | Business name, opening hours and up to eight documents (10,000 characters in total). Upload Word (`.docx`), PDF (text layer only), `.txt`, `.md`, `.json` or `.csv`, or write text directly. Local checks flag a missing name or hours, very short or duplicate documents and a nearly full budget. |
 | **Agent** | Language (Farsi/English), manner (Brief / Friendly / Detailed), reply timing (Patient / Balanced / Quick), voice and extra instructions. |

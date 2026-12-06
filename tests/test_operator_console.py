@@ -232,3 +232,38 @@ async def test_taught_answer_is_found_only_by_exact_question():
         assert call['outcome'] == 'answered' and not call['needs_review']
     finally:
         await manager.close(); manager.store.close()
+
+
+@pytest.mark.asyncio
+async def test_voice_lab_language_choice_applies_to_one_test_only():
+    settings, manager = manager_for()
+    try:
+        assert manager.agent_configuration.language == 'en'
+        session = await manager.create(mode='demo', language='fa')
+        config = manager.store.get_session(session.id)['config']
+        assert config['language'] == 'fa' and config['language_override'] == 'fa'
+        assert settings.language == 'fa'
+        await session.stop()
+        assert settings.language == 'en' and manager.agent_configuration.language == 'en'
+        same = await manager.create(mode='demo', language='en')
+        assert manager.store.get_session(same.id)['config']['language_override'] is None
+        await same.stop()
+    finally:
+        await manager.close(); manager.store.close()
+
+
+def test_engine_languages_and_qwen_farsi_is_refused():
+    settings = Settings(_env_file=None, mode='live', language='fa', speech_provider='qwen', operator_token='console-operator',
+                        qwen_speech_api_key='placeholder', qwen_speech_workspace_id='ws-placeholder')
+    class ConfiguredSpeech(FakeSpeech):  # labeled fake: configuration readiness only, no provider call
+        async def health(self):
+            return {'ready': True, 'output_sample_rate': 24000, 'provider': 'qwen'}
+    manager = SessionManager(settings, Store(':memory:'), ConfiguredSpeech(), FakeDecisions())
+    with TestClient(create_app(settings, manager=manager)) as client:
+        profiles = {p['id']: p for p in client.get('/health/ready').json()['voice_profiles']}
+        assert profiles['gpt_live']['languages'] == ['fa', 'en'] and profiles['pipeline']['languages'] == ['en']
+        # With Farsi saved, Qwen readiness is still judged for the English test it can run.
+        assert 'Use GPT-Live for Farsi' not in profiles['pipeline']['reason']
+        refused = client.post('/sessions', json={'mode': 'live', 'voice_provider': 'pipeline', 'language': 'fa'}, headers=HEADERS)
+        assert refused.status_code == 409 and 'GPT-Live' in refused.json()['detail']
+        assert client.post('/sessions', json={'language': 'de'}, headers=HEADERS).status_code == 422

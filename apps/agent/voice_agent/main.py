@@ -41,6 +41,8 @@ class NewSession(BaseModel):
     voice_provider: Literal["pipeline", "gpt_live"] | None = None
     voice_model: Literal["gpt-live-1.1", "gpt-live-1"] | None = None
     configuration: Literal["live", "draft"] = "live"
+    # A Voice lab test may try another language without changing saved settings.
+    language: Literal["fa", "en"] | None = None
 
 
 class RevisionAction(BaseModel):
@@ -196,7 +198,7 @@ def create_app(settings: Settings | None = None, *, manager=None):
         response.delete_cookie("cadence_operator", path="/")
         return {"authenticated": False}
 
-    async def readiness(voice_provider=None):
+    async def readiness(voice_provider=None, language=None):
         components = {"conversation": {"configured": settings.conversation_configured, "access_verified": False,
                                        "provider": settings.conversation_provider,
                                        "region": "eu-central-1" if settings.conversation_provider == "qwen" else "provider_default"},
@@ -214,7 +216,7 @@ def create_app(settings: Settings | None = None, *, manager=None):
                 "reason": "GPT-Live configured; project access requires a real connection." if ready else
                     "Configure VOICE_OPENAI_API_KEY, the business conversation provider, and Qwen speech for verified callback readbacks."}
         if settings.speech_provider == "qwen":
-            if settings.language == "fa":
+            if (language or settings.language) == "fa":
                 return {"mode": "live", "ready": False, "components": components,
                     "reason": "Use GPT-Live for Farsi. Persian streaming recognition is not documented for the configured Qwen comparison model; VOICE_LANGUAGE=en retains the English comparison."}
             components["speech"] = await app.state.manager.speech.health()
@@ -246,13 +248,17 @@ def create_app(settings: Settings | None = None, *, manager=None):
     @app.get("/health/ready")
     async def health():
         pipeline, live = await readiness("pipeline"), await readiness("gpt_live")
+        # The Qwen comparison is English-only; report whether it can run an English test.
+        english = await readiness("pipeline", "en") if settings.speech_provider == "qwen" else pipeline
+        pipeline_languages = ["en"] if settings.speech_provider == "qwen" else ["en", "fa"]
         selected = live if settings.voice_provider == "gpt_live" else pipeline
         return {**selected, "language": settings.language, "default_voice_provider": settings.voice_provider,
                 "voice_profiles": [
                     {"id": "gpt_live", "label": "GPT-Live", "ready": live["ready"], "reason": live["reason"],
-                     "models": ["gpt-live-1.1", "gpt-live-1"], "default_model": settings.live_model},
+                     "models": ["gpt-live-1.1", "gpt-live-1"], "default_model": settings.live_model, "languages": ["fa", "en"]},
                     {"id": "pipeline", "label": "Qwen pipeline" if settings.speech_provider == "qwen" else "Legacy speech pipeline",
-                     "ready": pipeline["ready"], "reason": pipeline["reason"], "models": [], "default_model": ""}]}
+                     "ready": english["ready"] if settings.mode == "live" else pipeline["ready"], "reason": english["reason"] if settings.mode == "live" else pipeline["reason"],
+                     "models": [], "default_model": "", "languages": pipeline_languages}]}
 
     def get_session(session_id):
         session = app.state.manager.sessions.get(session_id)
@@ -349,13 +355,17 @@ def create_app(settings: Settings | None = None, *, manager=None):
         if mode == "live":
             if settings.mode != "live":
                 raise HTTPException(409, "This server is configured for sample sessions. Configure live mode first.")
-            state = await readiness(payload.voice_provider)
+            selected = payload.voice_provider or settings.voice_provider
+            if payload.language == "fa" and selected == "pipeline" and settings.speech_provider == "qwen":
+                raise HTTPException(409, "Farsi needs the GPT-Live voice engine. Choose GPT-Live or English.")
+            state = await readiness(payload.voice_provider, payload.language)
             if not state["ready"]:
                 raise HTTPException(503, state["reason"])
             rate = state["components"]["speech"].get("output_sample_rate", 24000)
         try:
             session = await app.state.manager.create(mode=mode, sample_rate=rate,
-                voice_provider=payload.voice_provider, voice_model=payload.voice_model, variant=payload.configuration)
+                voice_provider=payload.voice_provider, voice_model=payload.voice_model, variant=payload.configuration,
+                language=payload.language)
         except (BusyError, sqlite3.IntegrityError) as exc:
             raise HTTPException(409, "A conversation is already active. Stop it before starting another.") from exc
         except ValueError as exc:

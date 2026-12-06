@@ -133,3 +133,7 @@
 @media (max-width:1100px){.knowledge-grid,.conversations-grid,.advanced-grid{grid-template-columns:minmax(0,1fr)}}
 textarea:focus,select:focus{outline:2px solid #75aa98;outline-offset:2px}
 .nav-item.subtle.selected{color:#244333}
+.test-setup{display:flex;align-items:center;gap:28px;flex-wrap:wrap;padding:10px 16px;margin:-4px 0 22px;border:1px solid #e5e9df;background:#fbfcf8;border-radius:8px}
+.setup-group{display:flex;align-items:center;gap:10px}.setup-label{font-size:11px;font-weight:600;letter-spacing:1.2px;color:#89967e}
+.setup-note{margin-left:auto;font-size:11px;color:#9aa591}.test-setup .segmented button:disabled:not(.selected){opacity:.45}
+.not-ready{font-size:10px;color:#b0855a;margin-left:4px}
