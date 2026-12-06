@@ -1,0 +1,22 @@
+# Merge after root compose.yaml. First browser proof uses an SSH tunnel.
+services:
+  app:
+    environment:
+      VOICE_MODE: live
+      VOICE_OPERATOR_TOKEN: ${VOICE_OPERATOR_TOKEN:?Set the operator token in root .env}
+      VOICE_SESSION_SECRET: ${VOICE_SESSION_SECRET:?Set the signing secret in root .env}
+      VOICE_SPEECH_WORKER_TOKEN: ${VOICE_SPEECH_WORKER_TOKEN:?Set the worker token in root .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Provision the Gemini key in root .env}
+      VOICE_GPU_HOURLY_USD: ${VOICE_GPU_HOURLY_USD:?Set the actual running host rate in root .env}
+      VOICE_ALLOWED_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
+      VOICE_PUBLIC_BASE_URL: http://localhost:8000
+      VOICE_TELEPHONY_ENABLED: "false"
+      VOICE_DECISION_ADAPTATION: "false"
+    depends_on:
+      speech:
+        condition: service_healthy
+
+  speech:
+    environment:
+      VOICE_SPEECH_WORKER_TOKEN: ${VOICE_SPEECH_WORKER_TOKEN:?Set the worker token in root .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Provision the Gemini key in root .env}

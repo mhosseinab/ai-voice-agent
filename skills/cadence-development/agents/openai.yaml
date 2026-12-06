@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cadence Development"
+  short_description: "Develop and verify the Cadence monorepo"
+  default_prompt: "Use $cadence-development to change and verify Cadence."

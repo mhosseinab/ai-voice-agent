@@ -1,0 +1,31 @@
+version: '3'
+
+tasks:
+  setup:
+    cmds: [npm ci]
+
+  test:
+    cmds: [npm test --workspace @cadence/dashboard]
+
+  typecheck:
+    desc: Check dashboard TypeScript
+    cmds: [npm run typecheck --workspace @cadence/dashboard]
+
+  build:
+    sources:
+      - apps/dashboard/src/**/*
+      - apps/dashboard/public/**/*
+      - apps/dashboard/index.html
+      - apps/dashboard/package.json
+      - apps/dashboard/tsconfig.json
+      - apps/dashboard/vite.config.ts
+      - tooling/typescript/*.json
+      - tooling/tasks/dashboard.yml
+      - package.json
+      - package-lock.json
+    generates:
+      - apps/dashboard/dist/index.html
+      - apps/dashboard/dist/assets/*
+      - apps/dashboard/dist/audio-worklet.js
+      - apps/dashboard/dist/favicon.svg
+    cmds: [npm run build --workspace @cadence/dashboard]

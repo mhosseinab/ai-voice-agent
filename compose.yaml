@@ -1,0 +1,51 @@
+name: cadence
+services:
+  app:
+    build:
+      context: .
+      dockerfile: apps/agent/Dockerfile
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      VOICE_DATABASE_PATH: /data/cadence.sqlite3
+      VOICE_BUSINESS_PATH: /app/data/business.json
+      VOICE_SPEECH_WORKER_URL: http://speech:8001
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - session-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 15s
+
+  speech:
+    profiles: [live]
+    build:
+      context: .
+      dockerfile: apps/speech/Dockerfile
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      VOICE_MODEL_CACHE: /models
+    expose:
+      - "8001"
+    volumes:
+      - model-cache:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 45s
+
+volumes:
+  session-data:
+  model-cache:

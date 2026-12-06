@@ -1,0 +1,6 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Build the isolated Python 3.11 speech image
+    cmds: [docker compose --profile live build speech]

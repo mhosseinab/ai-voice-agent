@@ -1,0 +1,8 @@
+version: '3'
+
+tasks:
+  setup:
+    cmds: [uv sync --locked]
+
+  test:
+    cmds: [.venv/bin/python -m pytest -q]

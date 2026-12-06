@@ -1,0 +1,5 @@
+# Run Caddy on the same host as Compose. Set CADENCE_DOMAIN to your actual DNS name.
+# Point DNS at the host; allow HTTPS and Caddy's certificate validation traffic.
+{$CADENCE_DOMAIN} {
+    reverse_proxy 127.0.0.1:8000
+}

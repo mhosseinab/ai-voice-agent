@@ -1,0 +1,30 @@
+[project]
+name = "cadence-workspace"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["cadence-voice-agent"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/agent"]
+
+[tool.uv.sources]
+cadence-voice-agent = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-asyncio==1.5.0", "ruff==0.15.15"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["apps/agent", "apps/speech"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]

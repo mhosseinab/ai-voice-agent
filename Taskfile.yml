@@ -1,0 +1,69 @@
+version: '3'
+
+includes:
+  agent: ./tooling/tasks/agent.yml
+  dashboard: ./tooling/tasks/dashboard.yml
+  speech: ./tooling/tasks/speech.yml
+  vast: ./tooling/tasks/vast.yml
+
+tasks:
+  default:
+    cmds: [task --list]
+
+  setup:
+    desc: Install locked application and dashboard dependencies
+    cmds:
+      - task: agent:setup
+      - task: dashboard:setup
+
+  dev:
+    desc: Run one sample application process on loopback
+    cmds: [bash tools/dev.sh]
+
+  lint:
+    desc: Check Python sources using the shared Ruff configuration
+    cmds:
+      - .venv/bin/python -m ruff check apps/agent apps/speech/speech_worker tools scripts tests
+
+  test:
+    desc: Run offline backend and frontend checks (always fresh)
+    cmds:
+      - task: agent:test
+      - task: dashboard:test
+
+  build:
+    desc: Build the dashboard; skip when all inputs and outputs are unchanged
+    cmds:
+      - task: dashboard:build
+
+  check:
+    desc: Install locked dependencies, lint, test and build
+    cmds:
+      - task: setup
+      - task: lint
+      - task: test
+      - task: build
+
+  docker:build:
+    desc: Build both deployment images without starting services
+    cmds: [docker compose --profile live build]
+
+  runtime:proof:
+    desc: Run explicit live GPU/provider proof; pass -- --wav /absolute/caller.wav
+    cmds:
+      - .venv/bin/python tools/runtime_proof.py {{.CLI_ARGS}}
+
+  qwen:check:
+    desc: Check Frankfurt EU model availability without inference or audio upload
+    cmds:
+      - .venv/bin/python tools/qwen_eu_check.py {{.CLI_ARGS}}
+
+  csm:prepare:
+    desc: Prepare standalone CSM audition scripts and context template offline
+    cmds:
+      - .venv/bin/python tools/csm_audition.py --prepare {{.CLI_ARGS}}
+
+  csm:check:
+    desc: Inspect CSM audition prerequisites without downloads or inference
+    cmds:
+      - .venv/bin/python tools/csm_audition.py --check

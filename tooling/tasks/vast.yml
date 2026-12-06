@@ -1,0 +1,15 @@
+version: '3'
+
+tasks:
+  bundle:
+    desc: Prepare source archive locally; pass -- --output /tmp/cadence-vast.tar.gz
+    cmds:
+      - python3 tools/vast_bundle.py {{.CLI_ARGS}}
+
+  env:
+    desc: On the VM, create protected live config only if .env is absent
+    cmds: [python3 tools/vast_env.py]
+
+  preflight:
+    desc: Inspect the Ubuntu 22.04 RTX 4090 VM without installing or starting anything
+    cmds: [bash tools/vast_preflight.sh]

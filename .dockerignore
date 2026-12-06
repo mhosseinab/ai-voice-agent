@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.venv*
+**/node_modules
+**/__pycache__
+**/dist
+.pytest_cache
+.ruff_cache
+runtime
+models
+evidence
+*.zip
+.task
+skills

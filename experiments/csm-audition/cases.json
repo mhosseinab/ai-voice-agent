@@ -1,0 +1,12 @@
+{
+  "sample_data": true,
+  "description": "Scripted audition for fictional Northstar Studio; no business actions are executed.",
+  "cases": [
+    {"id": "greeting", "caller": "Hello, can you help me?", "reply": "Hi, I'm Cadence. What can I help you with?", "listen_for": "Warm, conversational delivery without an exaggerated assistant voice."},
+    {"id": "hours", "caller": "What are your opening hours?", "reply": "We're open Monday to Friday, nine to five, Vienna time. We're closed on weekends.", "listen_for": "Natural phrasing; no pause or emphasis that changes the hours."},
+    {"id": "services", "caller": "What does Northstar Studio do?", "reply": "We design websites and brand identities, and help keep existing websites up to date. What are you working on?", "listen_for": "Smooth list rhythm and a genuine-sounding final question."},
+    {"id": "clarification", "caller": "I need help registering on this website.", "reply": "Which step are you stuck on? I don't have access to account registration, but I can help with general information.", "listen_for": "Helpful uncertainty, without claiming access to a registration system."},
+    {"id": "repair", "caller": "I've already explained this twice. That's frustrating.", "reply": "I understand. Let's keep this simple. What would you like me to help with first?", "listen_for": "Calm acknowledgement; no cheerful bounce or laughter during a complaint."},
+    {"id": "callback_readback", "caller": "I'm Alex Morgan. My email is alex@example.com. I'd like a callback about a new website.", "reply": "I have Alex Morgan, alex@example.com, and a callback about a new website. Is that correct?", "listen_for": "Exact name, email and reason; clear confirmation question. This is a scripted readback, not a saved request."}
+  ]
+}

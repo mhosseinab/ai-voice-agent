@@ -1,0 +1,8 @@
+{
+  "model_id": "sesame/csm-1b",
+  "revision": "c92a71e1c419772e25be7dc14d952c2521a740ab",
+  "implementation": "transformers==5.24.1",
+  "sample_rate": 24000,
+  "reference_api": "CsmForConditionalGeneration.generate(output_audio=True)",
+  "streaming": false
+}

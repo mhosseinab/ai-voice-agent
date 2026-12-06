@@ -1,0 +1,37 @@
+{
+  "name": "Cadence",
+  "version": "0.1.0",
+  "date": "2026-11-27",
+  "python_tests": {
+    "passed": 224,
+    "skipped": 1
+  },
+  "frontend_tests": {
+    "passed": 25
+  },
+  "worker_environment_tests": {
+    "passed": 21,
+    "overlaps_application_contract_tests": true
+  },
+  "live_gpu_provider_phone_acceptance": "not_run",
+  "docker_build": "passed",
+  "docker_app_sample_startup": "passed",
+  "docker_speech_import_smoke": "passed_no_cuda",
+  "monorepo_offline_checks": "passed",
+  "vast_deployment_preparation": "offline_validated_not_deployed",
+  "qwen_frankfurt_conversation": "real_provider_verified",
+  "qwen_eu_streaming_speech": "blocked_not_integrated",
+  "contains_prebuilt_dashboard": true,
+  "qwen_singapore_streaming_speech": "real_protocol_verified_synthetic_input",
+  "qwen_singapore_decision": "real_transcript_model_verified",
+  "qwen_browser_e2e": "passed_synthetic_microphone_real_providers_rendered_playback",
+  "qwen_physical_microphone_listening": "not_verified",
+  "qwen_latency_target": "not_met_single_proxy_3.87_seconds",
+  "sesame_application_techniques": "incremental_pcm_sample_pacing_native_eof_cleanup_endpoint_grace_stop_yield_playback_telemetry",
+  "sesame_techniques_browser_e2e": "passed_synthetic_microphone_real_providers_zero_worklet_underruns_one_trial",
+  "native_turn_taking": "singapore_decision_model_transcript_context_with_bounded_safety_fallback",
+  "context_turns_browser_e2e": "passed_synthetic_pause_backchannel_interruption_and_rendered_filler",
+  "response_filler": "same_voice_memory_cache_separate_ack_and_history",
+  "decision_latency_optimization": "verified_native_phase_specific_pool_warmup_bounded_prediction_and_safe_reuse",
+  "decision_latency_browser_e2e": "passed_same_synthetic_pause_backchannel_and_interruption_fixtures"
+}

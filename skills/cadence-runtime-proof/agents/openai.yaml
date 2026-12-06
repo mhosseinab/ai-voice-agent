@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cadence Runtime Proof"
+  short_description: "Verify real Cadence voice runtime gates"
+  default_prompt: "Use $cadence-runtime-proof to verify Cadence's live voice path."

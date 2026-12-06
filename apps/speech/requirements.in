@@ -1,0 +1,14 @@
+# Separate Python 3.11/CUDA environment. Do not merge with the agent environment.
+chatterbox-tts @ git+https://github.com/resemble-ai/chatterbox.git@ab55923c27757c90cfcc407baa57dc25a7d25217
+faster-whisper==1.2.1
+ctranslate2==4.6.0
+numpy==1.26.4
+torch==2.6.0
+torchaudio==2.6.0
+google-genai==3.6.1
+# Chatterbox's gradio 6.8 pins Starlette below 1; isolate this from the app API too.
+fastapi==0.115.14
+pydantic==2.14.4
+pydantic-settings==2.16.3
+uvicorn==0.54.0
+httpx[socks]==0.29.0

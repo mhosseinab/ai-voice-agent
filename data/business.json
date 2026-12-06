@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "sample_data": true,
+  "name": "Northstar Studio",
+  "description": "A fictional independent design and web studio used for this voice-agent pilot. Replace this file with your approved business information before real customer use.",
+  "timezone": "Europe/Vienna",
+  "hours": {
+    "monday_friday": "09:00–17:00 Europe/Vienna",
+    "saturday_sunday": "Closed",
+    "public_holidays": "Hours are not specified. Offer a callback rather than assuming availability."
+  },
+  "services": [
+    {"name": "Website design", "description": "Design and development of small business websites."},
+    {"name": "Brand identity", "description": "Visual identities, including logos, typography and color systems."},
+    {"name": "Website maintenance", "description": "Updates and maintenance for existing business websites."}
+  ],
+  "pricing": {
+    "policy": "Projects are quoted individually after a discovery conversation. No fixed prices or discounts are approved in this sample.",
+    "initial_consultation": "A 20-minute introductory conversation is free. A callback request does not book an appointment."
+  },
+  "contact": {
+    "email": "hello@northstar.example",
+    "website": "https://northstar.example",
+    "location": "Vienna, Austria. Remote projects are supported.",
+    "phone": "No public phone number is configured for this sample business."
+  },
+  "callback": {
+    "behavior": "Save a local callback request after the caller confirms their name, contact details and reason.",
+    "response_time": "No response-time guarantee is configured. Do not promise a call by a particular time.",
+    "delivery": "Requests are stored locally for an operator to review; they are not emailed or placed as calls automatically."
+  },
+  "faqs": {
+    "remote_projects": "Yes, the studio supports remote projects.",
+    "timeline": "Timelines depend on the agreed scope. A callback can arrange a discovery conversation.",
+    "booking": "This agent can save a callback request. It cannot book a calendar appointment.",
+    "refunds": "No refund policy is provided in the approved sample information. Offer a callback.",
+    "existing_clients": "Existing clients can leave a callback request describing the issue. Do not claim access to their project or account."
+  }
+}

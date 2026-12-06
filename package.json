@@ -1,0 +1,20 @@
+{
+  "name": "cadence-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "bash tools/preview.sh",
+    "build": "npm run build --workspace @cadence/dashboard",
+    "test": "task test",
+    "test:dashboard": "npm test --workspace @cadence/dashboard",
+    "typecheck": "npm run typecheck --workspace @cadence/dashboard",
+    "check": "bash tools/check.sh"
+  },
+  "workspaces": [
+    "apps/dashboard"
+  ],
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  }
+}

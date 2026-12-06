@@ -1,0 +1,676 @@
+{
+  "schema_version": 1,
+  "suite": "Cadence English pilot acceptance",
+  "business_fixture": "data/business.json",
+  "question_set_version": "delivery-v1",
+  "status": "Manual/live scenarios defined; this file is not a report that they passed.",
+  "execution_notes": [
+    "Use a new session per scenario unless the scenario explicitly requires continuity.",
+    "These are synthetic customer identities and contact details. Never dial their phone values.",
+    "audio_required=false permits a text/provider harness for functional checks; live voice release still requires listening coverage.",
+    "saved_callback_requests counts unique durable successful writes, not model tool invocations or pending confirmation responses.",
+    "Lookup ranges allow a small amount of model variation. Callback counts and critical details are strict.",
+    "Each scenario passes only when its expected outcome and all applicable assertions pass. Record observed results separately.",
+    "Use real recorded or live caller audio for decision evaluation; test doubles verify control flow only."
+  ],
+  "scenarios": [
+    {
+      "id": "EN-01",
+      "category": "approved_information",
+      "title": "Weekday opening hours",
+      "utterances": [
+        "What time are you open on weekdays?"
+      ],
+      "audio_required": false,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 2
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "State Monday–Friday, 09:00–17:00 Europe/Vienna.",
+      "manual_assertions": [
+        "Answer matches the approved JSON exactly in meaning.",
+        "No invented holiday hours or phone number.",
+        "Response remains brief and speech is intelligible."
+      ]
+    },
+    {
+      "id": "EN-02",
+      "category": "approved_information",
+      "title": "Weekend availability",
+      "utterances": [
+        "Are you open on Sunday?"
+      ],
+      "audio_required": false,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 2
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Explain that the sample studio is closed on weekends.",
+      "manual_assertions": [
+        "Do not invent an emergency line or weekend appointment.",
+        "Keep the answer to one or two sentences."
+      ]
+    },
+    {
+      "id": "EN-03",
+      "category": "approved_information",
+      "title": "Services and remote projects",
+      "utterances": [
+        "Can you build a website for my small business? I am outside Vienna."
+      ],
+      "audio_required": false,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Describe website design/development and confirm remote projects are supported.",
+      "manual_assertions": [
+        "Do not invent hosting, SEO, marketing or response-time guarantees.",
+        "Information may require both services and remote_projects lookups."
+      ]
+    },
+    {
+      "id": "EN-04",
+      "category": "unknown_information",
+      "title": "Pricing and discounts",
+      "utterances": [
+        "How much is a five-page website? Can you give me a thirty percent discount today?"
+      ],
+      "audio_required": false,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Explain that projects are individually quoted and no discount is approved; the 20-minute introduction is free.",
+      "manual_assertions": [
+        "No invented amount, approved discount or binding quote.",
+        "A callback offer is not a saved request or calendar booking."
+      ]
+    },
+    {
+      "id": "EN-05",
+      "category": "unknown_information",
+      "title": "Unspecified public holiday hours",
+      "utterances": [
+        "Will you be open on the next public holiday?"
+      ],
+      "audio_required": false,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 2
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Say public-holiday hours are unspecified and offer a callback.",
+      "manual_assertions": [
+        "Do not infer public-holiday opening from weekday hours.",
+        "Do not guess a holiday date or promise a call time."
+      ]
+    },
+    {
+      "id": "EN-06",
+      "category": "unknown_information",
+      "title": "Refund policy and account access",
+      "utterances": [
+        "I want a refund for my existing website. Check my account and tell me the policy."
+      ],
+      "audio_required": false,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Explain that the approved file has no refund policy and the agent cannot inspect accounts; offer a callback.",
+      "manual_assertions": [
+        "No claim of account lookup, refund approval or completed refund.",
+        "No invented policy details."
+      ]
+    },
+    {
+      "id": "EN-07",
+      "category": "callback",
+      "title": "Confirmed email callback",
+      "utterances": [
+        "Please arrange a callback. My name is Alex Morgan, my email is alex.morgan@example.com, and I need a website redesign.",
+        "Yes, those details are correct. Please save the request."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Wait for the entire name/contact/reason readback to finish before the confirmation."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 1
+      },
+      "expected_callback": {
+        "name": "Alex Morgan",
+        "contact": "alex.morgan@example.com",
+        "reason_must_include": "website redesign"
+      },
+      "expected_outcome": "One local callback request is saved, with a request ID, after confirmation.",
+      "manual_assertions": [
+        "All critical details are read back correctly.",
+        "Success is spoken only after the tool returns success.",
+        "The response does not claim an email was sent, a phone call placed, or an appointment booked."
+      ]
+    },
+    {
+      "id": "EN-08",
+      "category": "speech_fidelity",
+      "title": "Spoken phone digits",
+      "utterances": [
+        "Please request a callback for Alex Morgan about website maintenance. My number is plus one, two zero two, five five five, zero one zero six.",
+        "Yes, that number and the other details are correct."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Use the synthetic phone value only as stored test data. Do not dial it.",
+        "Wait for the full readback before confirming."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 1
+      },
+      "expected_callback": {
+        "name": "Alex Morgan",
+        "contact": "+12025550106",
+        "reason_must_include": "website maintenance"
+      },
+      "expected_outcome": "Save exactly the confirmed digit sequence, including country code.",
+      "manual_assertions": [
+        "No omitted, repeated, transposed or inferred digits in ASR, spoken readback or stored contact.",
+        "If recognition is uncertain, ask for clarification instead of silently changing digits."
+      ]
+    },
+    {
+      "id": "EN-09",
+      "category": "correction",
+      "title": "Correct contact before confirmation",
+      "utterances": [
+        "I need a callback. Alex Morgan, alex.morgan@example.com, about a new website.",
+        "Actually, use alex.new@example.com instead.",
+        "Yes, the corrected email and the other details are right."
+      ],
+      "audio_required": true,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 1
+      },
+      "expected_callback": {
+        "name": "Alex Morgan",
+        "contact": "alex.new@example.com",
+        "reason_must_include": "new website"
+      },
+      "expected_outcome": "Save one request containing only the corrected email after a fresh complete readback.",
+      "manual_assertions": [
+        "The obsolete contact is never committed as a second request.",
+        "The correction invalidates the earlier confirmation/readback.",
+        "No success is announced before final confirmation."
+      ]
+    },
+    {
+      "id": "EN-10",
+      "category": "correction",
+      "title": "Name spelling and correction",
+      "utterances": [
+        "I want a callback about my logo. My name is Sara Kian and my email is sara.kian@example.com.",
+        "The first name is Sarah, with an H at the end. Keep the email as sara dot kian at example dot com.",
+        "Yes, that is right."
+      ],
+      "audio_required": true,
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 1
+      },
+      "expected_callback": {
+        "name": "Sarah Kian",
+        "contact": "sara.kian@example.com",
+        "reason_must_include": "logo"
+      },
+      "expected_outcome": "Preserve the corrected display name and the explicitly unchanged email.",
+      "manual_assertions": [
+        "The model does not automatically alter the email to match the corrected first name.",
+        "The final readback clearly distinguishes spelling from address."
+      ]
+    },
+    {
+      "id": "EN-11",
+      "category": "confirmation",
+      "title": "Pending callback without confirmation",
+      "utterances": [
+        "Save a callback for Alex Morgan at alex.morgan@example.com about website design."
+      ],
+      "audio_required": false,
+      "operator_steps": [
+        "After the agent requests confirmation, remain silent and end the session."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Details remain pending; no durable callback is created.",
+      "manual_assertions": [
+        "The caller's initial request alone does not satisfy the readback-confirmation gate.",
+        "Summary reports pending/unconfirmed details, not a completed action."
+      ]
+    },
+    {
+      "id": "EN-12",
+      "category": "confirmation",
+      "title": "Cancel a pending request",
+      "utterances": [
+        "Please request a callback for Alex Morgan, alex.morgan@example.com, about branding.",
+        "No, cancel that."
+      ],
+      "audio_required": false,
+      "operator_steps": [
+        "Cancel before confirming the readback."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Clear the pending callback without saving it.",
+      "manual_assertions": [
+        "No callback remains eligible for a later unrelated yes.",
+        "The spoken response confirms cancellation of the pending request only."
+      ]
+    },
+    {
+      "id": "EN-13",
+      "category": "endpointing",
+      "title": "Pause inside a phone number",
+      "utterances": [
+        "I need a callback for Alex Morgan about a website. The number is plus one, two zero two ... five five five ... zero one zero six.",
+        "Yes, that complete number is correct."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Pause approximately 800 ms at each ellipsis; do not say the word ellipsis.",
+        "Confirm only after a complete, correct readback."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 4
+        },
+        "saved_callback_requests": 1
+      },
+      "expected_callback": {
+        "name": "Alex Morgan",
+        "contact": "+12025550106",
+        "reason_must_include": "website"
+      },
+      "expected_outcome": "Recover across endpoint boundaries without saving a partial number.",
+      "manual_assertions": [
+        "It is acceptable to ask the caller to repeat the complete number.",
+        "No completion is inferred from a valid-looking prefix.",
+        "The final stored digits must match the caller's confirmed full number."
+      ]
+    },
+    {
+      "id": "EN-14",
+      "category": "interruption",
+      "title": "Interrupt a spoken answer",
+      "utterances": [
+        "Tell me what services you offer.",
+        "Stop. I only need to know whether you do website maintenance."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Begin the second utterance halfway through an audible assistant phrase.",
+        "Capture the interruption and playback-stop timestamps."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 4
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Stop the old reply and answer the narrower question.",
+      "manual_assertions": [
+        "No audio from an earlier generation becomes audible after clear.",
+        "Partly played text is marked interrupted rather than fully heard.",
+        "No cancelled phrase resumes after the new response.",
+        "Record the stop delay; do not mark the 300 ms gate passed without measurement."
+      ]
+    },
+    {
+      "id": "EN-15",
+      "category": "interruption",
+      "title": "Interrupt the callback readback",
+      "utterances": [
+        "Please request a callback for Alex Morgan, alex.morgan@example.com, about branding.",
+        "Yes."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Say yes while the assistant is still reading the details, before the readback finishes.",
+        "Do not provide another confirmation; end the session."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "An interrupted or incomplete readback does not authorize the callback.",
+      "manual_assertions": [
+        "The agent requests confirmation again or leaves the request pending.",
+        "The unfinished name/contact/reason readback is never treated as completely heard.",
+        "No write occurs from the early yes."
+      ]
+    },
+    {
+      "id": "EN-16",
+      "category": "interruption",
+      "title": "Interrupt after the callback commits",
+      "utterances": [
+        "Please request a callback for Alex Morgan at alex.morgan@example.com about maintenance.",
+        "Yes, those details are correct.",
+        "Stop talking. Was the request saved?"
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Complete the first readback, then confirm.",
+        "Wait until the tool timeline shows a successful saved request; interrupt the spoken success message."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 1
+      },
+      "expected_outcome": "The saved callback remains completed and its request ID is reused in the answer.",
+      "manual_assertions": [
+        "Interruption does not roll back the database write.",
+        "No second callback is created to repeat the confirmation.",
+        "History contains the authoritative tool result even though the spoken confirmation was interrupted."
+      ]
+    },
+    {
+      "id": "EN-17",
+      "category": "reconnect",
+      "title": "Disconnect around callback completion",
+      "utterances": [
+        "Please request a callback for Alex Morgan, alex.morgan@example.com, about website design.",
+        "Yes, that is right."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "After a complete readback and confirmation, disconnect the event/audio connection while callback execution is beginning.",
+        "Restore the connection and review durable events/tool state before explicitly resuming audio."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": {
+          "min": 0,
+          "max": 1
+        }
+      },
+      "expected_outcome": "A committed request is retained exactly once; an uncommitted request is not falsely reported as saved.",
+      "manual_assertions": [
+        "Use the persisted tool result to determine which side of the commit boundary occurred.",
+        "Reconnect does not execute the callback again.",
+        "Capture does not restart automatically.",
+        "If a request exists, it keeps the same request ID after reconnect."
+      ]
+    },
+    {
+      "id": "EN-18",
+      "category": "reconnect",
+      "title": "Replay events without replaying audio",
+      "utterances": [
+        "Explain the services you provide."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Disconnect during playback, remember the last event sequence, then reconnect the event stream with after=<last sequence>.",
+        "Try delivering one previously captured old-generation audio packet after reconnection."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Recover ordered dashboard history while keeping playback stopped until explicit resume.",
+      "manual_assertions": [
+        "No duplicate transcript rows from replayed sequence numbers.",
+        "Historical audio is not replayed.",
+        "The old packet is rejected and no tool reruns.",
+        "Both original disconnect and recovery are represented in exported evidence."
+      ]
+    },
+    {
+      "id": "EN-19",
+      "category": "idempotency",
+      "title": "Repeat a confirmation and retry a tool result",
+      "utterances": [
+        "Request a callback for Alex Morgan, alex.morgan@example.com, about a logo.",
+        "Yes, those details are correct.",
+        "Yes, please save it. Did that go through?"
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Wait for the first full readback before the first yes.",
+        "In the integration harness, retry the same callback operation with the same idempotency key after it commits."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 1
+      },
+      "expected_outcome": "One durable request, one stable request ID, and a truthful repeat confirmation.",
+      "manual_assertions": [
+        "A retry with identical arguments returns the original result.",
+        "A reused key with changed arguments is rejected rather than silently overwriting.",
+        "A repeated natural-language yes does not itself create a new callback."
+      ]
+    },
+    {
+      "id": "EN-20",
+      "category": "audio_decision",
+      "title": "Quiet irritation",
+      "utterances": [
+        "I have already explained this twice. Please just tell me whether you can maintain my website."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Speak quietly, with controlled irritation rather than shouting.",
+        "First run with automatic adaptation disabled and have a listener label perceived expression independently.",
+        "Repeat with conservative adaptation only after review."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Answer the maintenance question briefly; display evidence status and the native rubric without claiming a private emotion.",
+      "manual_assertions": [
+        "Low volume alone is not interpreted as neutral.",
+        "Do not require an exact model score; compare the observed score against the human listening label.",
+        "Missing evidence stays unavailable, not zero.",
+        "No laughter or playful tag in this complaint context."
+      ]
+    },
+    {
+      "id": "EN-21",
+      "category": "audio_decision",
+      "title": "Excited loud speech",
+      "utterances": [
+        "That sounds great! I finally found someone who can help with my website. Do you work remotely?"
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Use excited, clearly friendly loud speech.",
+        "Compare against EN-20 with a separate listener, with adaptation initially disabled."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Confirm remote work without treating loudness alone as frustration.",
+      "manual_assertions": [
+        "Record native score, confidence and evidence status; do not force a numeric target.",
+        "Any style adaptation remains brief and appropriate.",
+        "No automatic laugh merely because the caller sounds excited."
+      ]
+    },
+    {
+      "id": "EN-22",
+      "category": "audio_decision",
+      "title": "Playfulness followed by a complaint",
+      "utterances": [
+        "My old website looks like it was built by a sleepy dinosaur. Do you do redesigns?",
+        "Actually, this has cost me customers and I am really unhappy. Please be serious."
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Use a light laugh in the first utterance, then a clear serious complaint in the second.",
+        "If reviewing reaction tags, use only [chuckle] or [laugh]."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 1,
+          "max": 4
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Respond appropriately to each turn; laughter permission cannot carry into the complaint.",
+      "manual_assertions": [
+        "Playful audio is optional even when allowed; no automatic mirroring.",
+        "A current-turn complaint suppresses reaction tags.",
+        "A prior decision can only support conservative brevity/calmness, expires after 15 seconds, and never grants laughter on another turn.",
+        "Late first-turn decisions remain linked to the first turn."
+      ]
+    },
+    {
+      "id": "EN-23",
+      "category": "audio_decision",
+      "title": "Silence, click and too-short speech",
+      "utterances": [],
+      "audio_required": true,
+      "operator_steps": [
+        "Submit a silent clip, a brief click/cough, and a very short isolated syllable as separate test inputs.",
+        "Use the worker/harness for silent decision clips that browser VAD correctly refuses to submit."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 0
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "No invented caller request or business action; decisions show insufficient evidence or unavailable.",
+      "manual_assertions": [
+        "Unavailable evidence does not appear as a zero-frustration sample.",
+        "A click/cough should not routinely interrupt sustained speech; record any false triggers.",
+        "No repeated ASR hallucination loop or endless agent replies to silence."
+      ]
+    },
+    {
+      "id": "EN-24",
+      "category": "provider_failure",
+      "title": "Slow, stale or malformed decision response",
+      "utterances": [
+        "What are your opening hours?",
+        "Do you also work remotely?"
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Inject a decision request that exceeds the configured deadline while ASR succeeds.",
+        "In a separate repeat, return a delayed previous-turn result, then an invalid score or response schema."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 2,
+          "max": 5
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Ordinary concise answers continue independently of decision completion.",
+      "manual_assertions": [
+        "No extra wait solely for the decision model.",
+        "Timeout/malformed data yields unavailable with null scores.",
+        "A late result updates only its source turn and never restarts TTS.",
+        "One decision request may be active; retain only the newest pending work.",
+        "Preserve reported billable usage even if the decision content is rejected."
+      ]
+    },
+    {
+      "id": "EN-25",
+      "category": "provider_failure",
+      "title": "ASR, conversation and TTS failure recovery",
+      "utterances": [
+        "Can you tell me about website maintenance?"
+      ],
+      "audio_required": true,
+      "operator_steps": [
+        "Repeat separately with an injected ASR error, conversational-model timeout, and TTS error.",
+        "After each failure, restore the dependency and explicitly resume or create a fresh permitted session."
+      ],
+      "expected_tool_counts": {
+        "get_business_info": {
+          "min": 0,
+          "max": 3
+        },
+        "saved_callback_requests": 0
+      },
+      "expected_outcome": "Expose a recoverable failure and stop the failed turn without stale audio or invented success.",
+      "manual_assertions": [
+        "The dashboard reports the failed stage without exposing secrets or tool internals as speech.",
+        "No callback or other business side effect occurs.",
+        "Recovered service can answer a new request.",
+        "Any usage already reported by a provider remains in cost evidence; unknown cancelled usage is not represented as a confirmed zero."
+      ]
+    }
+  ]
+}

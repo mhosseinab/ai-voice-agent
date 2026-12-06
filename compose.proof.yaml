@@ -1,0 +1,5 @@
+# Optional loopback-only worker port for tools/runtime_proof.py on the GPU host.
+services:
+  speech:
+    ports:
+      - "127.0.0.1:8001:8001"
