@@ -1,0 +1,7 @@
+# Overlay used by tools/deploy.sh on a hosted-voice server (GPT-Live / Qwen; no GPU).
+# Each release gets its own image tag so a rollback needs no rebuild.
+# The app stays bound to 127.0.0.1:8000 (from compose.yaml); reach it through an
+# SSH tunnel or the Caddy reverse proxy in deploy/Caddyfile.
+services:
+  app:
+    image: cadence-app:${CADENCE_RELEASE:?set by tools/deploy.sh}

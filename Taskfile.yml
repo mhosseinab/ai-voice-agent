@@ -20,6 +20,11 @@ tasks:
     desc: Run one sample application process on loopback
     cmds: [bash tools/dev.sh]
 
+  deploy:
+    desc: "Deploy committed HEAD to a server over SSH (default host surasel). Pass options after --, e.g. task deploy -- --status"
+    interactive: true
+    cmds: [bash tools/deploy.sh {{.CLI_ARGS}}]
+
   lint:
     desc: Check Python sources using the shared Ruff configuration
     cmds:
