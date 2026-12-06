@@ -9,16 +9,19 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 from pydantic_ai import CancellationToken
 from pydantic_ai.usage import RunUsage
 
 from .business import BusinessTools, CallbackArguments
-from .agent_configuration import AgentConfiguration, DEFAULT_SYSTEM_PROMPT
+from .agent_configuration import (AgentConfiguration, DEFAULT_SYSTEM_PROMPT, LIVE_VOICES, REPLY_TIMING_OFFSETS,
+                                  reply_timing_seconds)
 from .conversation import Conversation, ConversationDeps, DemoConversation
 from .filler import ACKNOWLEDGMENTS, FILLER_PHRASE_ID, FILLER_TEXT, FillerCache
 from .protocol import AudioPacket, pack_audio
+from .store import utc_now
 
 
 AFFIRMATIONS = {"yes", "yes please", "yes that's correct", "that is correct", "that's correct", "correct", "go ahead", "please do", "confirmed",
@@ -848,6 +851,7 @@ class Session:
         self.manager.filler.cancel_pending()
         self.manager.store.end_session(self.id, reason)
         self.emit("session.ended", {"reason": reason})
+        self.manager.session_finished(self)
         if self.transport_warm_task and not self.transport_warm_task.done():
             self.transport_warm_task.cancel()
             await asyncio.gather(self.transport_warm_task, return_exceptions=True)
@@ -863,9 +867,13 @@ class SessionManager:
         self.business = BusinessTools(store, settings.business_path)
         self.file_business_info = self.business.info
         self.conversation = conversation or Conversation(settings)
+        # Server defaults that panel choices are expressed relative to.
+        self.base_vad_stop_seconds = settings.vad_stop_seconds
         saved = store.load_agent_configuration()
         self.agent_configuration = AgentConfiguration.model_validate(saved) if saved else AgentConfiguration(
-            language=settings.language, system_prompt=settings.system_prompt or DEFAULT_SYSTEM_PROMPT)
+            language=settings.language, system_prompt=settings.system_prompt or DEFAULT_SYSTEM_PROMPT,
+            voice=settings.live_voice if settings.live_voice in LIVE_VOICES else "marin")
+        self.applied_variant = "live"
         self._apply_configuration()
         self.demo = DemoConversation()
         self.sessions = {}
@@ -874,60 +882,200 @@ class SessionManager:
         self.summary_tasks = {}
         self.summary_lock = asyncio.Lock()
 
-    def _apply_configuration(self):
-        config = self.agent_configuration
+    def _business_info(self, config: AgentConfiguration) -> tuple[dict, Path]:
+        if not config.has_operator_knowledge:
+            return self.file_business_info, Path(self.settings.business_path)
+        info = {"name": config.business_name, "sample_data": False,
+                "description": "Business documents supplied by the operator in Configuration.",
+                "documents": [{"title": doc.title, "text": doc.text} for doc in config.documents]}
+        if config.opening_hours:
+            info["hours"] = config.opening_hours
+        return info, Path('panel-documents')
+
+    def _apply_configuration(self, config: AgentConfiguration | None = None, variant: str = "live"):
+        config = config or self.agent_configuration
         previous_language = self.settings.language
         self.settings.language = config.language
-        self.settings.system_prompt = config.system_prompt
+        self.settings.system_prompt = config.conversation_preferences()
+        self.settings.live_voice = config.voice
+        self.settings.vad_stop_seconds = reply_timing_seconds(config.reply_timing, self.base_vad_stop_seconds)
         if previous_language != config.language:
             self.settings.qwen_tts_voice = 'qwen-audio-3.1-tts-flash-ava_fa' if config.language == 'fa' else 'Emily_v3.1'
         if isinstance(self.conversation, Conversation):
             self.conversation._agent = None
-        if config.documents:
-            self.business.info = {"name": config.business_name, "sample_data": False,
-                "description": "Business documents supplied by the operator in Configuration.",
-                "documents": [doc.model_dump() for doc in config.documents]}
-            self.business.business_path = Path('panel-documents')
-        else:
-            self.business.info = self.file_business_info
-            self.business.business_path = Path(self.settings.business_path)
+        self.business.info, self.business.business_path = self._business_info(config)
+        changed = self.applied_variant != variant or variant == "draft"
+        self.applied_variant = variant
+        return changed
+
+    def _reset_filler(self):
+        self.filler.cancel_pending()
+        self.filler = FillerCache(self.speech)
+
+    def _active(self) -> bool:
+        return any(not session.ended for session in self.sessions.values())
+
+    def draft(self) -> AgentConfiguration | None:
+        record = self.store.load_configuration_draft()
+        if not record:
+            return None
+        try:
+            return AgentConfiguration.model_validate({**record["configuration"], "revision": self.agent_configuration.revision})
+        except ValueError:
+            return None
 
     def configuration_view(self):
-        return {"configuration": self.agent_configuration.model_dump(),
+        live = self.agent_configuration
+        record = self.store.load_configuration_draft()
+        draft = self.draft()
+        info, path = self._business_info(live)
+        return {"configuration": live.model_dump(),
+                "draft": draft.model_dump() if draft else None,
+                "draft_updated_at": record["updated_at"] if record and draft else None,
                 "default_system_prompt": DEFAULT_SYSTEM_PROMPT,
-                "source": {"name": self.business.info["name"],
-                           "sample_data": self.business.info.get("sample_data", False),
-                           "filename": self.business.business_path.name}}
+                "voices": list(LIVE_VOICES),
+                "reply_timing_seconds": {choice: reply_timing_seconds(choice, self.base_vad_stop_seconds) for choice in REPLY_TIMING_OFFSETS},
+                "history": self.store.configuration_history(),
+                "active_session": self._active(),
+                "source": {"name": info["name"], "sample_data": info.get("sample_data", False), "filename": path.name}}
 
     async def update_configuration(self, config: AgentConfiguration):
+        """Publish directly (used by the API's legacy save and by tests)."""
         async with self.lock:
-            if any(not session.ended for session in self.sessions.values()):
+            if self._active():
                 raise BusyError("End the active conversation before saving configuration.")
-            saved = self.store.save_agent_configuration(config.model_dump())
+            saved = self.store.save_agent_configuration(config.model_dump(), previous=self.agent_configuration.model_dump())
             self.agent_configuration = AgentConfiguration.model_validate(saved)
             self._apply_configuration()
-            self.filler.cancel_pending()
-            self.filler = FillerCache(self.speech)
+            self._reset_filler()
             return self.configuration_view()
 
-    async def create(self, transport="browser", mode=None, sample_rate=24000, voice_provider=None, voice_model=None):
+    async def save_draft(self, config: AgentConfiguration):
+        """Keep edits away from callers until they are published."""
         async with self.lock:
-            if any(not s.ended for s in self.sessions.values()):
+            live = self.agent_configuration
+            if config.revision != live.revision:
+                raise ValueError("A newer version went live in another window. Reload before editing.")
+            previous = {(d.title, d.text): d.updated_at for d in (self.draft() or live).documents}
+            known = {(d.title, d.text): d.updated_at for d in live.documents}
+            now = utc_now()
+            documents = [doc.model_copy(update={"updated_at": previous.get((doc.title, doc.text)) or known.get((doc.title, doc.text)) or now})
+                         for doc in config.documents]
+            config = config.model_copy(update={"documents": documents})
+            if config.content() == live.content():
+                self.store.discard_configuration_draft()
+            else:
+                self.store.save_configuration_draft(config.model_dump(exclude={"revision"}), live.revision)
+            return self.configuration_view()
+
+    async def discard_draft(self):
+        async with self.lock:
+            self.store.discard_configuration_draft()
+            return self.configuration_view()
+
+    async def publish(self, expected_revision: int):
+        async with self.lock:
+            if self._active():
+                raise BusyError("End the active conversation before going live.")
+            draft = self.draft()
+            if draft is None:
+                raise ValueError("There are no changes to put live.")
+            if expected_revision != self.agent_configuration.revision:
+                raise ValueError("A newer version went live in another window. Reload before going live.")
+            saved = self.store.save_agent_configuration(draft.model_dump(), clear_draft=True, previous=self.agent_configuration.model_dump())
+            self.agent_configuration = AgentConfiguration.model_validate(saved)
+            self._apply_configuration()
+            self._reset_filler()
+            return self.configuration_view()
+
+    async def restore_previous(self, expected_revision: int):
+        """Put the previous published version live again, as a new revision."""
+        async with self.lock:
+            if self._active():
+                raise BusyError("End the active conversation before switching versions.")
+            live = self.agent_configuration
+            if expected_revision != live.revision:
+                raise ValueError("A newer version went live in another window. Reload first.")
+            previous = next((item for item in self.store.configuration_history(50) if item["revision"] < live.revision), None)
+            data = self.store.configuration_revision(previous["revision"]) if previous else None
+            if data is None:
+                raise ValueError("There is no previous version to switch back to.")
+            draft = self.draft()
+            restored = AgentConfiguration.model_validate({**data, "revision": live.revision})
+            saved = self.store.save_agent_configuration(restored.model_dump(), previous=live.model_dump())
+            self.agent_configuration = AgentConfiguration.model_validate(saved)
+            if draft is not None:
+                rebased = draft.model_copy(update={"revision": self.agent_configuration.revision})
+                if rebased.content() == self.agent_configuration.content():
+                    self.store.discard_configuration_draft()
+                else:
+                    self.store.save_configuration_draft(rebased.model_dump(exclude={"revision"}), self.agent_configuration.revision)
+            self._apply_configuration()
+            self._reset_filler()
+            return self.configuration_view()
+
+    def session_finished(self, session):
+        """A draft test never outlives its session; callers always get the live version."""
+        if self.applied_variant == "draft" and not self._active():
+            self._apply_configuration()
+            self._reset_filler()
+
+    def conversations(self, limit: int = 100) -> dict:
+        calls = self.store.conversation_overview(limit)
+        questions: dict[str, dict] = {}
+        for call in calls:
+            if not call["needs_review"]:
+                continue
+            for item in call["unanswered"]:
+                key = item.strip().lower()
+                entry = questions.setdefault(key, {"question": item.strip(), "calls": 0, "session_ids": []})
+                entry["calls"] += 1
+                entry["session_ids"].append(call["session_id"])
+        return {"conversations": calls, "unanswered_questions": sorted(questions.values(), key=lambda q: -q["calls"])[:20],
+                "counts": {"needs_review": sum(c["needs_review"] for c in calls), "all": len(calls),
+                           "callbacks": sum(1 for c in calls if c["callbacks"])}}
+
+    def usage(self) -> dict:
+        now = datetime.now(timezone.utc)
+        month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return {"month_cost_usd": self.store.cost_since(month), "project_cost_usd": self.store.total_cost(),
+                "project_budget_usd": self.settings.max_project_cost_usd, "session_budget_usd": self.settings.max_session_cost_usd,
+                "speech_cost_excluded": self.settings.speech_provider == "qwen", "estimated": True}
+
+    async def create(self, transport="browser", mode=None, sample_rate=24000, voice_provider=None, voice_model=None, variant="live", language=None):
+        async with self.lock:
+            if self._active():
                 raise BusyError("One conversation is already active. Stop it before starting another.")
             mode = mode or self.settings.mode
             selected = (voice_provider or self.settings.voice_provider) if mode == "live" and transport == "browser" else "pipeline"
-            model = voice_model or self.settings.live_model
             if selected not in {"pipeline", "gpt_live"}:
                 raise ValueError("Invalid voice provider")
             if mode == "live" and self.store.total_cost() >= self.settings.max_project_cost_usd:
                 raise BudgetError("Project tracked-spend limit reached")
+            draft = self.draft() if variant == "draft" and transport == "browser" else None
+            if variant == "draft" and draft is None:
+                raise ValueError("There are no draft changes to try. Edit Knowledge or Agent first.")
+            tested = draft or self.agent_configuration
+            override = language if transport == "browser" and language in {"fa", "en"} and language != tested.language else None
+            if override:
+                # Applied like a draft: this session only, restored when it ends.
+                tested = tested.model_copy(update={"language": override})
+            if self._apply_configuration(tested, "draft" if draft or override else "live"):
+                self._reset_filler()
+            model = voice_model or self.settings.live_model
             session_id = uuid.uuid4().hex
             config = {**self.settings.safe_config(), "voice_provider": selected, "live_model": model,
                       "configuration_revision": self.agent_configuration.revision,
-                      "business_document_titles": [doc.title for doc in self.agent_configuration.documents],
+                      "configuration_variant": "draft" if draft else "live", "language_override": override,
+                      "manner": tested.manner, "reply_timing": tested.reply_timing,
+                      "business_document_titles": [doc.title for doc in tested.documents],
                       "business_name": self.business.info["name"], "business_sample_data": self.business.info.get("sample_data", False),
                       "business_source": self.business.business_path.name}
-            self.store.create_session(session_id, transport, mode, config)
+            try:
+                self.store.create_session(session_id, transport, mode, config)
+            except BaseException:
+                self._apply_configuration()
+                raise
             session = Session(self, session_id, transport, mode, output_sample_rate=sample_rate)
             session.voice_provider, session.voice_model = selected, model
             self.sessions[session_id] = session

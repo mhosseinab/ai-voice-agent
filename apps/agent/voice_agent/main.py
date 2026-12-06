@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from .config import ROOT, Settings
 from .agent_configuration import AgentConfiguration
 from .decisions import DecisionService
+from .documents import MAX_UPLOAD_BYTES, DocumentError, extract_text
 from .engine import BudgetError, BusyError, SessionManager
 from .protocol import MAX_PACKET_BYTES, PROTOCOL_VERSION, pack_audio
 from .security import issue_credential, valid_origin, verify_credential, verify_operator
@@ -39,6 +40,19 @@ class NewSession(BaseModel):
     mode: Literal["demo", "live"] | None = None
     voice_provider: Literal["pipeline", "gpt_live"] | None = None
     voice_model: Literal["gpt-live-1.1", "gpt-live-1"] | None = None
+    configuration: Literal["live", "draft"] = "live"
+    # A Voice lab test may try another language without changing saved settings.
+    language: Literal["fa", "en"] | None = None
+
+
+class RevisionAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: StrictInt = Field(ge=0)
+
+
+class Review(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    resolved: StrictBool
 
 
 class LiveOffer(BaseModel):
@@ -114,8 +128,9 @@ def create_app(settings: Settings | None = None, *, manager=None):
     @app.middleware("http")
     async def guard(request, call_next):
         length = request.headers.get("content-length", "0")
+        limit = MAX_UPLOAD_BYTES + 1024 if request.url.path == "/knowledge/extract" else 65536
         try:
-            if int(length) > 65536:
+            if int(length) > limit:
                 return JSONResponse({"detail": "Request too large"}, status_code=413)
         except ValueError:
             return JSONResponse({"detail": "Invalid Content-Length"}, status_code=400)
@@ -129,7 +144,7 @@ def create_app(settings: Settings | None = None, *, manager=None):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "microphone=(self), camera=()"
         response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; font-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
-        if request.url.path.startswith(("/sessions", "/auth", "/configuration")):
+        if request.url.path.startswith(("/sessions", "/auth", "/configuration", "/conversations", "/usage", "/knowledge")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -170,12 +185,20 @@ def create_app(settings: Settings | None = None, *, manager=None):
         set_cookie(response, request)
         return {"authenticated": True, "mode": "demo"}
 
+    @app.get("/auth/status")
+    async def auth_status(request: Request):
+        try:
+            operator(request)
+            return {"authenticated": True}
+        except HTTPException:
+            return {"authenticated": False}
+
     @app.post("/auth/logout")
     async def logout(response: Response):
         response.delete_cookie("cadence_operator", path="/")
         return {"authenticated": False}
 
-    async def readiness(voice_provider=None):
+    async def readiness(voice_provider=None, language=None):
         components = {"conversation": {"configured": settings.conversation_configured, "access_verified": False,
                                        "provider": settings.conversation_provider,
                                        "region": "eu-central-1" if settings.conversation_provider == "qwen" else "provider_default"},
@@ -193,7 +216,7 @@ def create_app(settings: Settings | None = None, *, manager=None):
                 "reason": "GPT-Live configured; project access requires a real connection." if ready else
                     "Configure VOICE_OPENAI_API_KEY, the business conversation provider, and Qwen speech for verified callback readbacks."}
         if settings.speech_provider == "qwen":
-            if settings.language == "fa":
+            if (language or settings.language) == "fa":
                 return {"mode": "live", "ready": False, "components": components,
                     "reason": "Use GPT-Live for Farsi. Persian streaming recognition is not documented for the configured Qwen comparison model; VOICE_LANGUAGE=en retains the English comparison."}
             components["speech"] = await app.state.manager.speech.health()
@@ -225,13 +248,17 @@ def create_app(settings: Settings | None = None, *, manager=None):
     @app.get("/health/ready")
     async def health():
         pipeline, live = await readiness("pipeline"), await readiness("gpt_live")
+        # The Qwen comparison is English-only; report whether it can run an English test.
+        english = await readiness("pipeline", "en") if settings.speech_provider == "qwen" else pipeline
+        pipeline_languages = ["en"] if settings.speech_provider == "qwen" else ["en", "fa"]
         selected = live if settings.voice_provider == "gpt_live" else pipeline
         return {**selected, "language": settings.language, "default_voice_provider": settings.voice_provider,
                 "voice_profiles": [
                     {"id": "gpt_live", "label": "GPT-Live", "ready": live["ready"], "reason": live["reason"],
-                     "models": ["gpt-live-1.1", "gpt-live-1"], "default_model": settings.live_model},
+                     "models": ["gpt-live-1.1", "gpt-live-1"], "default_model": settings.live_model, "languages": ["fa", "en"]},
                     {"id": "pipeline", "label": "Qwen pipeline" if settings.speech_provider == "qwen" else "Legacy speech pipeline",
-                     "ready": pipeline["ready"], "reason": pipeline["reason"], "models": [], "default_model": ""}]}
+                     "ready": english["ready"] if settings.mode == "live" else pipeline["ready"], "reason": english["reason"] if settings.mode == "live" else pipeline["reason"],
+                     "models": [], "default_model": "", "languages": pipeline_languages}]}
 
     def get_session(session_id):
         session = app.state.manager.sessions.get(session_id)
@@ -252,6 +279,69 @@ def create_app(settings: Settings | None = None, *, manager=None):
         except (BusyError, ValueError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    @app.post("/configuration/draft")
+    async def save_draft(payload: AgentConfiguration, request: Request):
+        operator(request)
+        try:
+            return await app.state.manager.save_draft(payload)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/configuration/draft/discard")
+    async def discard_draft(request: Request):
+        operator(request)
+        return await app.state.manager.discard_draft()
+
+    @app.post("/configuration/publish")
+    async def publish(payload: RevisionAction, request: Request):
+        operator(request)
+        try:
+            return await app.state.manager.publish(payload.revision)
+        except (BusyError, ValueError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/configuration/restore")
+    async def restore(payload: RevisionAction, request: Request):
+        operator(request)
+        try:
+            return await app.state.manager.restore_previous(payload.revision)
+        except (BusyError, ValueError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/knowledge/extract")
+    async def extract(request: Request):
+        operator(request)
+        from urllib.parse import unquote
+        name = unquote(request.headers.get("x-filename", ""))[:255]
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "Files can be at most 5 MB.")
+        try:
+            return await asyncio.to_thread(extract_text, name, bytes(body))
+        except DocumentError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/conversations")
+    async def conversations(request: Request):
+        operator(request)
+        return app.state.manager.conversations()
+
+    @app.post("/conversations/{session_id}/review")
+    async def review(session_id: str, payload: Review, request: Request):
+        operator(request)
+        try:
+            app.state.manager.store.set_review(session_id, payload.resolved)
+        except KeyError as exc:
+            raise HTTPException(404, "Conversation not found") from exc
+        return {"resolved": payload.resolved}
+
+    @app.get("/usage")
+    async def usage(request: Request):
+        operator(request)
+        return app.state.manager.usage()
+
     @app.get("/sessions")
     async def list_sessions(request: Request):
         operator(request)
@@ -265,15 +355,21 @@ def create_app(settings: Settings | None = None, *, manager=None):
         if mode == "live":
             if settings.mode != "live":
                 raise HTTPException(409, "This server is configured for sample sessions. Configure live mode first.")
-            state = await readiness(payload.voice_provider)
+            selected = payload.voice_provider or settings.voice_provider
+            if payload.language == "fa" and selected == "pipeline" and settings.speech_provider == "qwen":
+                raise HTTPException(409, "Farsi needs the GPT-Live voice engine. Choose GPT-Live or English.")
+            state = await readiness(payload.voice_provider, payload.language)
             if not state["ready"]:
                 raise HTTPException(503, state["reason"])
             rate = state["components"]["speech"].get("output_sample_rate", 24000)
         try:
             session = await app.state.manager.create(mode=mode, sample_rate=rate,
-                voice_provider=payload.voice_provider, voice_model=payload.voice_model)
+                voice_provider=payload.voice_provider, voice_model=payload.voice_model, variant=payload.configuration,
+                language=payload.language)
         except (BusyError, sqlite3.IntegrityError) as exc:
             raise HTTPException(409, "A conversation is already active. Stop it before starting another.") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         except BudgetError as exc:
             raise HTTPException(429, str(exc)) from exc
         return {"session_id": session.id, "credential": issue_credential(settings, session.id),

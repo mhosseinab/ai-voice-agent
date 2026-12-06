@@ -1,19 +1,31 @@
-# Business documents, prompt and language
+# Operator console: knowledge, agent behavior and going live
 
-Open **Configuration → Business & agent** and sign in with operator access.
+The dashboard is organized for non-technical operators:
 
-1. Enter your business name.
-2. Choose **فارسی — Farsi** or **English** for both the voice and business agent.
-3. Upload UTF-8 `.txt`, `.md` or `.json` files, or select **Paste a document** and paste the text. PDF and Word files require copying their text into the editor. Edit titles/content or remove individual documents before saving.
-4. Edit **System prompt → Conversation instructions** to set the role, tone and response style. **Reset prompt** restores the application default in the editor; save to apply it.
-5. Select **Save agent settings**, then start a new conversation. No server restart is needed.
+| Page | What it is for |
+| --- | --- |
+| **Voice lab** | Talk to **Your draft** or the **Live version** before callers hear a change. **Voice engine** switches between GPT-Live and Qwen (remembered in this browser); **Language** picks Farsi or English for that test only, without changing saved settings. Qwen is English-only, so Farsi is disabled while Qwen is selected. Shows reply speed, its breakdown and the estimated session cost with this month's tracked spend against the project budget. |
+| **Conversations** | Every saved conversation. **Needs a look** lists calls where the agent didn't know an answer, an action failed or the call was cut short. **Add the answer** teaches the agent; **Not needed** marks the call handled. Transcripts and per-call summaries come from saved events; audio is never stored, so there is no playback. |
+| **Knowledge** | Business name, opening hours and up to eight documents (10,000 characters in total). Upload Word (`.docx`), PDF (text layer only), `.txt`, `.md`, `.json` or `.csv`, or write text directly. Local checks flag a missing name or hours, very short or duplicate documents and a nearly full budget. |
+| **Agent** | Language (Farsi/English), manner (Brief / Friendly / Detailed), reply timing (Patient / Balanced / Quick), voice and extra instructions. |
+| **Advanced settings** | Voice engine and model, speaker check, version history with **Switch back**, operator sign-in, controlled phone tests, system readiness and raw diagnostics. |
 
-End the current conversation before editing. The server also rejects saves while a conversation is active, including one opened in another browser. A stale revision cannot overwrite a newer save; reload saved settings before trying again. Unsaved changes remain drafts until saved and are discarded when leaving the panel.
+## Draft, test, go live
 
-The pilot accepts up to eight documents totaling 10,000 characters, plus a 3,000-character prompt. Uploads are read as plain text, never executed or rendered as HTML. The documents are supplied together as bounded model context; this is not a vector index or an automatic website crawler.
+Every edit in Knowledge and Agent is saved automatically as one server-side draft. Callers, phone sessions and Voice lab tests of the **Live version** never see it. A Voice lab test of **Your draft** applies the draft to that one session; the live version is restored as soon as it ends.
 
-Saved panel documents **replace** the server business-file facts, so real business knowledge cannot accidentally inherit fictional Northstar pricing or policies. Removing every panel document restores `VOICE_BUSINESS_PATH`, whose supplied default remains clearly labeled sample data. Enter the correct business name when supplying documents. JSON uploads are treated as document text; they do not have to follow the starter business-file schema.
+**Review & go live** (sidebar) lists the changes in plain words and publishes them as the next version. Publishing, switching back and saving through the legacy route are blocked while a conversation is active. Each published version is kept, including the starting defaults, and **Advanced settings → Versions → Switch back** republishes the previous one as a new version while keeping any working draft.
 
-The editable prompt controls conversation preferences in both GPT-Live and the PydanticAI backend. Application business-tool/delegation rules, exact callback playback and confirmation requirements, and the selected language remain mandatory. Farsi uses GPT-Live; the configured Qwen streaming comparison remains English-only. Switching language also selects the matching language for tracked Qwen callback readbacks.
+## How choices map to the runtime
 
-The authenticated `GET /configuration` and `POST /configuration` routes read/save these settings atomically in the existing local SQLite database. Saved values override startup defaults after restart. Each session records the configuration revision, business identity, document titles and sample-data flag. The normal business-tool ledger can contain document contents when an overview is read; exports retain that normal evidence. Full overview snapshots are excluded from repeated completed-tool history to avoid multiplying context on later turns. Configuration responses use `Cache-Control: no-store`; credentials are never included.
+- **Manner** adds a short style preference to the operator instructions (Friendly adds nothing). Application business-tool rules, exact callback readback and confirmation, and the selected language remain mandatory.
+- **Reply timing** changes the pipeline's end-of-turn silence relative to `VOICE_VAD_STOP_SECONDS`: Patient +0.3 s, Balanced unchanged, Quick −0.2 s, bounded to 0.2–2.0 s. GPT-Live manages its own turn timing, which the Agent page says.
+- **Voice** selects the GPT-Live output voice. The Qwen pipeline keeps its language-matched voice. There is no in-panel preview; listen in the Voice lab.
+- **Opening hours** become the `hours` business topic. Documents and hours together replace the starter (sample) business file; removing both restores `VOICE_BUSINESS_PATH`, whose default remains labeled sample data.
+- **Add the answer** appends `Q: …` / `A: …` to the "Answers to caller questions" document. The business lookup returns that answer only when a later question matches exactly; partial matches stay unknown. Live models also receive all documents as overview context.
+
+## Storage and limits
+
+Configuration, draft, version history and review marks live in the existing local SQLite database. Each session records the configuration revision, whether it tested the draft, manner, reply timing, business identity and document titles. Configuration responses use `Cache-Control: no-store`; credentials are never included. The business-tool ledger can contain document contents when an overview is read; exports retain that normal evidence.
+
+Offline tests and sample mode exercise these flows with typed text and labeled fakes. They do not establish voice quality, provider access or live latency for the new manner, timing or voice choices; those require an explicitly initiated listening pass.
