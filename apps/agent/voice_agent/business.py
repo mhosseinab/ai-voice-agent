@@ -84,7 +84,25 @@ class BusinessTools:
         faqs = self.info.get("faqs", {})
         if isinstance(faqs, dict) and normalized in faqs:
             return {"known": True, "business": self.info["name"], "topic": normalized, "information": faqs[normalized], "sample_data": self.info.get("sample_data", False)}
+        answer = self._taught_answer(topic)
+        if answer is not None:
+            return {"known": True, "business": self.info["name"], "topic": topic, "information": answer["answer"],
+                    "source": answer["title"], "sample_data": self.info.get("sample_data", False)}
         return {"known": False, "business": self.info["name"], "topic": topic, "information": None, "available_topics": topics, "message": "The approved information does not answer this topic. Say what is missing and offer a callback."}
+
+    @staticmethod
+    def _question_key(text: str) -> str:
+        return " ".join(re.sub(r"[^\w\s]", " ", text.lower().replace("ي", "ی").replace("ك", "ک")).split())
+
+    def _taught_answer(self, topic: str) -> dict | None:
+        """Exact match of an operator-taught 'Q: … / A: …' pair; partial matches are never treated as known."""
+        key = self._question_key(topic)
+        for document in self.info.get("documents") or []:
+            text = document.get("text", "") if isinstance(document, dict) else ""
+            for match in re.finditer(r"^Q:[ \t]*(.+?)[ \t]*\n[ \t]*A:[ \t]*(.+?)(?=\n\s*\n|\n[ \t]*Q:|\Z)", text, re.M | re.S):
+                if self._question_key(match.group(1)) == key and match.group(2).strip():
+                    return {"answer": match.group(2).strip(), "title": document.get("title", "")}
+        return None
 
     def create_callback_request(self, session_id: str, name: str, contact: str, reason: str, idempotency_key: str, confirmed: bool) -> dict:
         args = CallbackArguments(name=name, contact=contact, reason=reason, confirmed=confirmed)

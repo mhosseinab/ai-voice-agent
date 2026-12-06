@@ -20,6 +20,7 @@ dependencies = [
   "websockets==17.4",
   "python-multipart==0.0.34",
   "twilio==9.13.0",
+  "pypdf==6.4.0",
 ]
 
 [tool.hatch.build.targets.wheel]

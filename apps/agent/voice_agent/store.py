@@ -72,6 +72,22 @@ class Store:
                 revision INTEGER NOT NULL,
                 data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS agent_configuration_draft (
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                base_revision INTEGER NOT NULL,
+                data TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS agent_configuration_history (
+                revision INTEGER PRIMARY KEY,
+                data TEXT NOT NULL,
+                published_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS session_reviews (
+                session_id TEXT PRIMARY KEY REFERENCES sessions(id),
+                status TEXT NOT NULL CHECK(status IN ('resolved')),
+                updated_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY,
                 transport TEXT NOT NULL CHECK(transport IN ('browser','phone')),
@@ -179,16 +195,57 @@ class Store:
             row = self._connection.execute("SELECT data FROM agent_configuration WHERE id=1").fetchone()
             return json.loads(row["data"]) if row else None
 
-    def save_agent_configuration(self, configuration: dict) -> dict:
+    def save_agent_configuration(self, configuration: dict, *, clear_draft: bool = False, previous: dict | None = None) -> dict:
+        """Publish a configuration as the next live revision and keep it in history."""
         with self._transaction() as db:
             row = db.execute("SELECT revision FROM agent_configuration WHERE id=1").fetchone()
             revision = row["revision"] if row else 0
             if configuration["revision"] != revision:
                 raise ValueError("Configuration changed in another panel. Reload before saving.")
             saved = {**configuration, "revision": revision + 1}
+            encoded = json.dumps(saved, ensure_ascii=False)
+            if previous is not None and previous.get("revision") == revision:
+                # Keep the version being replaced (including never-saved defaults) restorable.
+                db.execute("INSERT OR IGNORE INTO agent_configuration_history VALUES (?,?,?)",
+                           (revision, json.dumps(previous, ensure_ascii=False), utc_now()))
             db.execute("INSERT INTO agent_configuration VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data",
-                       (saved["revision"], json.dumps(saved, ensure_ascii=False)))
+                       (saved["revision"], encoded))
+            db.execute("INSERT OR REPLACE INTO agent_configuration_history VALUES (?,?,?)", (saved["revision"], encoded, utc_now()))
+            if clear_draft:
+                db.execute("DELETE FROM agent_configuration_draft WHERE id=1")
             return saved
+
+    def load_configuration_draft(self) -> dict | None:
+        with self._lock:
+            row = self._connection.execute("SELECT * FROM agent_configuration_draft WHERE id=1").fetchone()
+            return {"base_revision": row["base_revision"], "configuration": json.loads(row["data"]),
+                    "updated_at": row["updated_at"]} if row else None
+
+    def save_configuration_draft(self, configuration: dict, base_revision: int) -> dict:
+        """Store the one working draft. A draft based on an older live revision is rejected."""
+        with self._transaction() as db:
+            row = db.execute("SELECT revision FROM agent_configuration WHERE id=1").fetchone()
+            live = row["revision"] if row else 0
+            if base_revision != live:
+                raise ValueError("A newer version went live in another window. Reload before editing.")
+            now = utc_now()
+            db.execute("INSERT INTO agent_configuration_draft VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET base_revision=excluded.base_revision,data=excluded.data,updated_at=excluded.updated_at",
+                       (base_revision, json.dumps(configuration, ensure_ascii=False), now))
+            return {"base_revision": base_revision, "configuration": configuration, "updated_at": now}
+
+    def discard_configuration_draft(self) -> None:
+        with self._transaction() as db:
+            db.execute("DELETE FROM agent_configuration_draft WHERE id=1")
+
+    def configuration_history(self, limit: int = 10) -> list[dict]:
+        with self._lock:
+            return [{"revision": row["revision"], "published_at": row["published_at"]} for row in self._connection.execute(
+                "SELECT revision,published_at FROM agent_configuration_history ORDER BY revision DESC LIMIT ?", (max(1, min(int(limit), 50)),))]
+
+    def configuration_revision(self, revision: int) -> dict | None:
+        with self._lock:
+            row = self._connection.execute("SELECT data FROM agent_configuration_history WHERE revision=?", (int(revision),)).fetchone()
+            return json.loads(row["data"]) if row else None
 
     def get_session(self, id: str) -> dict | None:
         with self._lock:
@@ -323,6 +380,85 @@ class Store:
             if session is None:
                 raise KeyError("Unknown session")
             return {"schema_version": 1, "exported_at": utc_now(), "session": session, "events": self.events_since(id), "tool_runs": self.tool_runs(id)}
+
+    def set_review(self, session_id: str, resolved: bool) -> None:
+        with self._transaction() as db:
+            if db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone() is None:
+                raise KeyError("Unknown session")
+            if resolved:
+                db.execute("INSERT OR REPLACE INTO session_reviews VALUES (?,?,?)", (session_id, "resolved", utc_now()))
+            else:
+                db.execute("DELETE FROM session_reviews WHERE session_id=?", (session_id,))
+
+    def conversation_overview(self, limit: int = 100) -> list[dict]:
+        """Plain per-call facts derived from saved evidence; no model call is made."""
+        sessions = self.list_sessions(limit)
+        if not sessions:
+            return []
+        ids = [s["id"] for s in sessions]
+        marks = ",".join("?" * len(ids))
+        with self._lock:
+            first_caller = {row["session_id"]: json.loads(row["data"]).get("text", "") for row in self._connection.execute(
+                f"SELECT session_id,data FROM events WHERE event_type='transcript.final' AND session_id IN ({marks}) "
+                "AND event_seq=(SELECT MIN(e.event_seq) FROM events e WHERE e.session_id=events.session_id AND e.event_type='transcript.final')", ids)}
+            caller_turns = {row["session_id"]: row["n"] for row in self._connection.execute(
+                f"SELECT session_id,COUNT(*) n FROM events WHERE event_type='transcript.final' AND session_id IN ({marks}) GROUP BY session_id", ids)}
+            metrics = {row["session_id"]: json.loads(row["data"]) for row in self._connection.execute(
+                f"SELECT session_id,data FROM events WHERE event_type='metrics.updated' AND session_id IN ({marks}) "
+                "AND event_seq=(SELECT MAX(e.event_seq) FROM events e WHERE e.session_id=events.session_id AND e.event_type='metrics.updated')", ids)}
+            tools = [self._tool(row) for row in self._connection.execute(f"SELECT * FROM tool_runs WHERE session_id IN ({marks}) ORDER BY started_at,rowid", ids)]
+            reviews = {row["session_id"] for row in self._connection.execute(f"SELECT session_id FROM session_reviews WHERE session_id IN ({marks})", ids)}
+        result = []
+        for session in sessions:
+            sid = session["id"]
+            runs = [t for t in tools if t["session_id"] == sid]
+            callbacks = [t for t in runs if t["name"] == "create_callback_request" and t["status"] == "succeeded"]
+            unknown = []
+            for run in runs:
+                if run["name"] == "get_business_info" and run["status"] == "succeeded" and isinstance(run["result"], dict) \
+                        and run["result"].get("known") is False:
+                    topic = str(run["arguments"].get("topic", "")).strip()
+                    if topic and topic not in unknown:
+                        unknown.append(topic)
+            summary = session.get("summary") or {}
+            unresolved = [str(item) for item in summary.get("unresolved_items") or [] if not summary.get("simulated")]
+            failed = sum(1 for t in runs if t["status"] == "failed")
+            reasons = []
+            if unknown or unresolved:
+                reasons.append("unanswered")
+            if failed:
+                reasons.append("action_failed")
+            if session["status"] == "ended" and session.get("ended_reason") in {"budget_limit", "duration_limit", "server_restart"}:
+                reasons.append("cut_short")
+            if session["status"] == "ended" and not caller_turns.get(sid) and not callbacks:
+                reasons.append("no_conversation")
+            last = metrics.get(sid, {})
+            outcome = ("active" if session["status"] == "active" else "callback" if callbacks
+                       else "unanswered" if "unanswered" in reasons else "problem" if failed or "cut_short" in reasons
+                       else "empty" if "no_conversation" in reasons else "answered")
+            config = session.get("config") or {}
+            result.append({
+                "session_id": sid, "created_at": session["created_at"], "ended_at": session.get("ended_at"),
+                "ended_reason": session.get("ended_reason"), "status": session["status"], "transport": session["transport"],
+                "mode": session["mode"], "first_question": (first_caller.get(sid) or "")[:200],
+                "caller_turns": caller_turns.get(sid, 0), "callbacks": len(callbacks),
+                "callback_requests": [{"name": t["result"].get("name"), "contact": t["result"].get("contact"),
+                                       "reason": t["result"].get("reason"), "request_id": t["result"].get("request_id")}
+                                      for t in callbacks if isinstance(t["result"], dict)],
+                "unanswered": unknown + [item for item in unresolved if item not in unknown],
+                "failed_actions": failed, "outcome": outcome,
+                "needs_review": bool(reasons) and session["status"] == "ended" and sid not in reviews and reasons != ["no_conversation"],
+                "review_reasons": reasons, "resolved": sid in reviews,
+                "summary": session.get("summary"), "total_cost_usd": session["total_cost_usd"],
+                "reply_ms": last.get("first_audio_ms"), "language": config.get("language"),
+                "configuration_revision": config.get("configuration_revision"),
+                "configuration_variant": config.get("configuration_variant", "live"),
+            })
+        return result
+
+    def cost_since(self, timestamp: str) -> float:
+        with self._lock:
+            return float(self._connection.execute("SELECT COALESCE(SUM(total_cost_usd),0) FROM sessions WHERE created_at>=?", (timestamp,)).fetchone()[0])
 
     def total_cost(self) -> float:
         with self._lock:

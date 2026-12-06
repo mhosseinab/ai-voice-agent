@@ -1,6 +1,6 @@
 # Cadence
 
-Use **Configuration → Business & agent** to upload/paste business documents, edit the system prompt and choose Farsi or English. Save before starting the next conversation; no restart is needed. See [panel configuration](docs/agent-configuration.md) for supported formats and limits.
+Non-technical operators manage the agent in four places: **Knowledge** (business name, opening hours and documents, including Word/PDF upload), **Agent** (language, manner, reply timing, voice and extra instructions), **Voice lab** (talk to the draft before callers hear it) and **Conversations** (what callers asked, with anything the agent didn't know flagged for an answer). Edits save as a draft automatically; **Review & go live** publishes them and the previous version stays restorable. See [operator console](docs/agent-configuration.md).
 
 Voice lab now has a per-session **GPT-Live / Qwen pipeline** selector, plus a GPT-Live model selector. The local deployment defaults to GPT-Live in Farsi (`VOICE_LANGUAGE=fa`) with the existing Frankfurt business agent. The configured business source is loaded before delegated answers; the supplied Northstar source remains fictional sample data until replaced with approved information. The Qwen streaming comparison requires English mode. See [GPT-Live setup, comparison and playback boundaries](docs/gpt-live.md). Native captions are kept separate from verified playback and callback confirmation.
 
@@ -170,7 +170,7 @@ VOICE_PHONE_MINUTE_USD=<combined-estimated-Voice-and-Media-Streams-rate>
 
 The rate is route-specific and must be set before phone routes will accept calls. Configure the number's incoming Voice webhook to `POST https://your-host/telephony/inbound`. `VOICE_PUBLIC_BASE_URL` must match the actual externally signed URL; do not rewrite the route in the proxy.
 
-Use **Phone tests** in the dashboard to select an allowed number and explicitly confirm a test call. A stable request ID prevents retry duplication. An ambiguous provider result is retained and must be checked in Twilio before dialing again. An active inbound session appears in **Sessions**, where it can be monitored. The browser microphone stays disabled for phone sessions.
+Use **Advanced settings → Controlled outbound test** in the dashboard to select an allowed number and explicitly confirm a test call. A stable request ID prevents retry duplication. An ambiguous provider result is retained and must be checked in Twilio before dialing again. An active inbound session appears in **Conversations**, where it can be monitored. The browser microphone stays disabled for phone sessions.
 
 Both webhooks and the media handshake validate provider signatures. The media start also requires a one-use session-bound credential and matching account/call/stream format. A mark returned after `clear` never counts as proof that the phrase was heard.
 

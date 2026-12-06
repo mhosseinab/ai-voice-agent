@@ -36,8 +36,8 @@ export function useSession() {
   const sockets = useRef<{ events?: WebSocket; audio?: WebSocket }>({});
   const audio = useRef<VoiceAudio | null>(null);
   const liveAudio = useRef<LiveVoice | null>(null);
-  const [voiceProvider, setVoiceProvider] = useState('');
-  const [voiceModel, setVoiceModel] = useState('');
+  const [voiceProvider, setVoiceProvider] = useState(() => localStorage.getItem('cadence.voiceProvider') ?? '');
+  const [voiceModel, setVoiceModel] = useState(() => localStorage.getItem('cadence.voiceModel') ?? '');
   const outputDevice = useRef('');
   const closing = useRef(false);
   const generation = useRef(0);
@@ -163,7 +163,7 @@ export function useSession() {
     const live = liveAudio.current = new LiveVoice(sdp => api<{sdp: string}>(`/sessions/${s.session_id}/live`, { sdp }), setError, onDisconnect, outputDevice.current, setLevel);
     await live.start();
   }, [onDisconnect]);
-  const start = useCallback(async () => {
+  const start = useCallback(async (configuration: 'live' | 'draft' = 'live') => {
     setBusy(true); setError(null); setSessionStatus('connecting');
     const mode = health?.mode ?? 'demo';
     try {
@@ -171,7 +171,7 @@ export function useSession() {
       if (mode === 'demo') await api('/auth/demo', {}).catch(() => undefined); // existing operator cookie also works
       const selected = voiceProvider || health?.default_voice_provider || 'pipeline';
       const profile = health?.voice_profiles?.find(p => p.id === selected);
-      const s = await api<Session>('/sessions', { transport: 'browser', mode, ...(mode === 'live' ? { voice_provider: selected, ...(selected === 'gpt_live' ? {voice_model: voiceModel || profile?.default_model || 'gpt-live-1.1'} : {}) } : {}) });
+      const s = await api<Session>('/sessions', { transport: 'browser', mode, configuration, ...(mode === 'live' ? { voice_provider: selected, ...(selected === 'gpt_live' ? {voice_model: voiceModel || profile?.default_model || 'gpt-live-1.1'} : {}) } : {}) });
       closing.current = false; networkPaused.current = false; generation.current = 0; reconnectCount.current = 0;
       stateRef.current = emptyState(); setState(stateRef.current);
       sessionRef.current = s; setSession(s); setMuted(false); started.current = Date.now(); setElapsed(0);
@@ -263,5 +263,5 @@ export function useSession() {
 
   const selectedProvider = voiceProvider || health?.default_voice_provider || 'pipeline';
   const profile = health?.voice_profiles?.find(p => p.id === selectedProvider);
-  return { health, healthError, refreshHealth, voiceProvider: selectedProvider, voiceModel: voiceModel || profile?.default_model || '', selectVoiceProvider: (value: string) => { setVoiceProvider(value); setVoiceModel(''); }, setVoiceModel, ready: profile?.ready ?? health?.ready, profile, session, status, connected, muted, level, error, dismissError: () => setError(null), busy, summaryBusy, elapsed, ...state, start, stop, interrupt, toggleMute, resume, monitor, login, summarize, exportSession, testSpeaker, selectSpeaker, sendDemo: (text: string) => send('demo.message', { text }) };
+  return { health, healthError, refreshHealth, voiceProvider: selectedProvider, voiceModel: voiceModel || profile?.default_model || '', selectVoiceProvider: (value: string) => { setVoiceProvider(value); setVoiceModel(''); localStorage.setItem('cadence.voiceProvider', value); localStorage.removeItem('cadence.voiceModel'); }, setVoiceModel: (value: string) => { setVoiceModel(value); localStorage.setItem('cadence.voiceModel', value); }, ready: profile?.ready ?? health?.ready, profile, session, status, connected, muted, level, error, dismissError: () => setError(null), busy, summaryBusy, elapsed, ...state, start, stop, interrupt, toggleMute, resume, monitor, login, summarize, exportSession, testSpeaker, selectSpeaker, sendDemo: (text: string) => send('demo.message', { text }) };
 }

@@ -193,11 +193,15 @@ class DemoConversation:
             result = await deps.business_info("services")
             reply = _demo_info(result)
         elif lower in {"hello", "hi", "hey"}:
-            reply = "Hello! I can help with Northstar Studio's services, opening hours, or a callback request."
+            reply = "Hello! I can help with our services, opening hours, or a callback request."
         elif pending and lower in {"no", "no thanks", "cancel"}:
             reply = "I haven't saved a callback request. You can enter corrected details if you'd like."
         else:
-            reply = "This sample supports services, opening hours, and a callback request. Try asking what services we offer."
+            # Ask the approved information like a real turn would, so an unknown
+            # question is recorded as unanswered rather than silently deflected.
+            result = await deps.business_info(text.strip()[:100])
+            reply = _demo_info(result) if result.get("known") else (
+                "I don't have that information. I can arrange a callback if you'd like.")
         for word in reply.split():
             await asyncio.sleep(0.025)
             yield word + " "
