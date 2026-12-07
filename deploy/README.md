@@ -5,7 +5,7 @@ Cadence runs on the same server as evidence-lab, behind that server's host Caddy
 | Piece | File |
 | --- | --- |
 | Lint, tests, build on every PR and on `main` | `.github/workflows/ci.yml` |
-| Build → GHCR → SSH deploy after CI passes on `main`, or on demand | `.github/workflows/deploy-backend.yml` |
+| Build → GHCR → SSH deploy after CI passes on `main`, or on demand | `.github/workflows/deploy-app.yml` ("Deploy app": one image with the dashboard and API) |
 | What runs on the server | `deploy/compose.vps.yaml`, `deploy/deploy-vps.sh` |
 | Host Caddy site | `deploy/caddy/cadence.caddy` |
 | On-demand deploy, status, logs, rollback from your machine | `tools/deploy.sh` (`task deploy`) |
