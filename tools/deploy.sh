@@ -60,7 +60,7 @@ case $ACTION in
     "$GH" workflow run deploy-app.yml --ref main
     sleep 5
     run=$("$GH" run list --workflow deploy-app.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
-    echo "→ Following run $run (approve it in GitHub if the backend-production environment asks)"
+    echo "→ Following run $run (approve it in GitHub if the production environment asks)"
     "$GH" run watch "$run" --exit-status
     echo "✓ Deployed. Check it with: bash tools/deploy.sh --status"
     ;;

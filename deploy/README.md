@@ -38,7 +38,7 @@ The deploy refuses to continue without an operator token or with `VOICE_ALLOWED_
 
 **GitHub** (repository settings, once):
 
-- Environment `backend-production`, ideally with required reviewers so each deploy waits for approval.
+- Environment `production`, ideally with required reviewers so each deploy waits for approval. Add the secrets below to this environment (or as repository secrets).
 - Secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`: the same values as evidence-lab if the same deploy user is used. Optional variables `VPS_PORT` (default 22) and `VPS_DEPLOY_PATH` (default `/opt/cadence`).
 - GHCR: after the first image is published, make the `ai-voice-agent` package public (the repository is public), or run `docker login ghcr.io` once on the server with a read-only token. Otherwise the server cannot pull it.
 
