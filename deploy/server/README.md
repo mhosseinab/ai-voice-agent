@@ -40,17 +40,47 @@ The last five releases, images and backups are kept. Sessions, callbacks and con
 bash tools/deploy.sh --status      # live release, kept releases, container health
 bash tools/deploy.sh --logs 300    # recent app logs
 bash tools/deploy.sh --rollback    # previous release back live (no rebuild)
+bash tools/deploy.sh --caddy      # Caddy site block for this server
 bash tools/deploy.sh --host other  # another SSH host
 ```
 
-## Opening the dashboard
+## Publishing it through your existing Caddy
 
-The app listens only on the server's `127.0.0.1:8000`. Use a tunnel:
+`surasel` already runs Caddy for other services, so the deploy script never edits Caddy's configuration. It gives you the block to add and checks that the public address works.
+
+1. Point a DNS name at the server, e.g. `cadence.example.com`.
+2. Add to `~/cadence/shared/.env`:
+
+   ```bash
+   CADENCE_DOMAIN=cadence.example.com
+   VOICE_ALLOWED_ORIGINS=https://cadence.example.com
+   VOICE_PUBLIC_BASE_URL=https://cadence.example.com
+   # Only if port 8000 is already used on the server:
+   CADENCE_HOST_PORT=8010
+   # Only if Caddy runs in a Docker container: the network it is on (docker network ls)
+   CADENCE_CADDY_NETWORK=web
+   ```
+
+   A deploy refuses to continue if `VOICE_ALLOWED_ORIGINS` lacks `https://<domain>` (the dashboard's requests would be refused) or if `VOICE_OPERATOR_TOKEN` is empty.
+3. Print the exact site block for this setup:
+
+   ```bash
+   bash tools/deploy.sh --caddy
+   ```
+
+   Caddy installed on the host proxies to `127.0.0.1:<port>`. Caddy in Docker joins the app on `CADENCE_CADDY_NETWORK` and proxies to `cadence:8000`. WebSockets need no extra options.
+4. Add the block to your Caddyfile and reload Caddy the way you normally do, e.g. `sudo systemctl reload caddy` or `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`. Caddy obtains the certificate itself.
+
+After each deploy the script requests `https://<domain>/health/ready` from your machine and tells you whether the public address reaches Cadence.
+
+The console is then reachable on the internet and is protected by the operator token. Keep the token long and private. Caddy's `basic_auth` or an IP allowlist can add a second gate in front of it.
+
+## Without a domain
+
+The app always listens on the server's `127.0.0.1:<port>`, so a tunnel works too:
 
 ```bash
 ssh -N -L 8000:127.0.0.1:8000 surasel
 ```
 
-then open http://localhost:8000 and sign in with the operator token. Over the tunnel the browser treats the page as `localhost`, so the microphone works without HTTPS.
-
-For a public HTTPS address, run Caddy on the server with [`deploy/Caddyfile`](../Caddyfile) (`CADENCE_DOMAIN=your.domain caddy run --config deploy/Caddyfile`) and add `https://your.domain` to `VOICE_ALLOWED_ORIGINS`. Exposing the console publicly relies on the operator token; keep it long and private.
+Then open http://localhost:8000. The browser treats it as `localhost`, so the microphone works without HTTPS.

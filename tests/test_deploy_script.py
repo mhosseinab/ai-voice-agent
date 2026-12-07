@@ -38,6 +38,7 @@ if [[ $1 == compose ]]; then
   if [[ $args == *" cp app:"* ]]; then touch "${@: -1}"; exit 0; fi
   exit 0
 fi
+if [[ $1 == network ]]; then [[ -n ${FAKE_NO_NETWORK:-} ]] && exit 1; exit 0; fi
 if [[ $1 == inspect ]]; then
   release=${@: -1}; release=${release#cid-}
   var="FAKE_HEALTH_${release//[-]/_}"
@@ -64,6 +65,7 @@ def deploy(env, *args, check=True):
                             cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
     if check:
         assert result.returncode == 0, result.stdout + result.stderr
+    result.out = result.stdout + result.stderr  # server lines are streamed to stderr
     return result
 
 
@@ -87,7 +89,7 @@ def test_deploy_redeploy_failed_release_rollback_and_prune(env):
     (base / 'shared' / '.env').write_text('VOICE_MODE=demo\n')
 
     first = deploy(env)
-    assert 'is live' in first.stdout
+    assert 'is live' in first.out
     one = live(env)
     release_dir = base / 'releases' / one
     assert os.readlink(release_dir / '.env') == str(base / 'shared' / '.env')
@@ -100,14 +102,14 @@ def test_deploy_redeploy_failed_release_rollback_and_prune(env):
     import time; time.sleep(1.1)
     second = deploy(env)
     two = live(env)
-    assert two != one and 'Database backed up' in second.stdout
+    assert two != one and 'Database backed up' in second.out
     assert list((base / 'shared' / 'backups').glob('cadence-*.sqlite3'))
 
     # An unhealthy release is not made live; the previous one is restarted without a rebuild.
     import time; time.sleep(1.1)
     bad_env = {**env, 'FAKE_HEALTH': 'unhealthy', f'FAKE_HEALTH_{two.replace("-", "_")}': 'healthy'}
     failed = deploy(bad_env, check=False)
-    assert failed.returncode != 0 and 'did not become healthy' in failed.stdout and f'Back on {two}' in failed.stdout
+    assert failed.returncode != 0 and 'did not become healthy' in failed.out and f'Back on {two}' in failed.out
     assert live(env) == two
 
     time.sleep(1.1)
@@ -140,3 +142,30 @@ def test_dirty_tree_is_refused_without_flag(env, tmp_path):
         assert result.returncode == 1 and 'uncommitted changes' in result.stderr
     finally:
         marker.unlink()
+
+
+def test_public_domain_checks_caddy_block_and_network_overlay(env):
+    base = Path(env['HOME']) / 'cadence'
+    (base / 'shared').mkdir(parents=True)
+    dotenv = base / 'shared' / '.env'
+    dotenv.write_text('VOICE_MODE=live\nVOICE_OPERATOR_TOKEN=x\nCADENCE_DOMAIN=cadence.example.invalid\n')
+    refused = deploy(env, check=False)
+    assert refused.returncode != 0 and 'VOICE_ALLOWED_ORIGINS' in refused.stderr
+    assert not (base / 'current').exists()
+
+    dotenv.write_text('VOICE_MODE=live\nVOICE_OPERATOR_TOKEN=x\nCADENCE_DOMAIN=cadence.example.invalid\n'
+                      'VOICE_ALLOWED_ORIGINS="https://cadence.example.invalid"\nCADENCE_HOST_PORT=8010\n')
+    done = deploy(env)
+    assert 'PUBLIC_URL=https://cadence.example.invalid' in done.stderr
+    assert 'does not reach Cadence yet' in done.stdout and 'VOICE_PUBLIC_BASE_URL' in done.stderr
+    caddy = deploy(env, '--caddy')
+    assert 'cadence.example.invalid {' in caddy.stdout and 'reverse_proxy 127.0.0.1:8010' in caddy.stdout
+
+    import time; time.sleep(1.1)
+    with dotenv.open('a') as handle:
+        handle.write('CADENCE_CADDY_NETWORK=web\n')
+    missing = deploy({**env, 'FAKE_NO_NETWORK': '1'}, check=False)
+    assert missing.returncode != 0 and 'does not exist' in missing.stderr
+    deploy(env)
+    assert '-f deploy/compose.network.yaml' in Path(env['FAKE_LOG']).read_text()
+    assert 'reverse_proxy cadence:8000' in deploy(env, '--caddy').stdout

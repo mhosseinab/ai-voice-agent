@@ -20,10 +20,37 @@ PROJECT=cadence
 say() { printf '  [server] %s\n' "$*"; }
 fail() { printf '  [server] ERROR: %s\n' "$*" >&2; exit 1; }
 
+setting() {  # setting KEY: value from the shared .env (plain KEY=value lines), quotes removed
+  [[ -f $BASE/shared/.env ]] || return 0
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$BASE/shared/.env" | tail -n1 | sed "s/^[\"']//; s/[\"']\$//; s/[[:space:]]*\$//"
+}
+
 compose() {  # compose <release> <args...>
   local release=$1; shift
-  (cd "$BASE/releases/$release" && CADENCE_RELEASE=$release docker compose -p "$PROJECT" \
-    -f compose.yaml -f deploy/compose.server.yaml "$@")
+  local files=(-f compose.yaml -f deploy/compose.server.yaml)
+  [[ -n $(setting CADENCE_CADDY_NETWORK) ]] && files+=(-f deploy/compose.network.yaml)
+  (cd "$BASE/releases/$release" && CADENCE_RELEASE=$release docker compose -p "$PROJECT" "${files[@]}" "$@")
+}
+
+caddy_block() {
+  local domain port network
+  domain=$(setting CADENCE_DOMAIN); port=$(setting CADENCE_HOST_PORT); network=$(setting CADENCE_CADDY_NETWORK)
+  [[ -n $domain ]] || { say "Set CADENCE_DOMAIN in ~/cadence/shared/.env to get a Caddy block."; return 0; }
+  printf '\n  Add this site to your Caddy configuration, then reload Caddy:\n\n'
+  printf '  %s {\n      reverse_proxy %s\n  }\n\n' "$domain" "$([[ -n $network ]] && echo cadence:8000 || echo "127.0.0.1:${port:-8000}")"
+  [[ -n $network ]] && printf '  (Caddy runs in Docker on network %s; the app joins it as "cadence".)\n' "$network"
+  printf '  WebSockets need no extra Caddy options.\n'
+  return 0
+}
+
+check_public_settings() {  # a domain needs matching origins, or every browser write is refused
+  local domain origins base mode
+  domain=$(setting CADENCE_DOMAIN); [[ -n $domain ]] || return 0
+  origins=$(setting VOICE_ALLOWED_ORIGINS); base=$(setting VOICE_PUBLIC_BASE_URL); mode=$(setting VOICE_MODE)
+  [[ $origins == *"https://$domain"* ]] || fail "VOICE_ALLOWED_ORIGINS in shared/.env must include https://$domain (comma-separated), or the dashboard's requests are refused. Nothing was changed."
+  [[ $base == "https://$domain" ]] || say "Note: set VOICE_PUBLIC_BASE_URL=https://$domain so sign-in cookies are marked Secure."
+  [[ $mode == live ]] || say "Note: VOICE_MODE is not live; a public server runs sample mode (sign-in still needs VOICE_OPERATOR_TOKEN)."
+  [[ -n $(setting VOICE_OPERATOR_TOKEN) ]] || fail "Set a long random VOICE_OPERATOR_TOKEN in shared/.env before serving the console on $domain."
 }
 
 current_release() { [[ -L $BASE/current ]] && basename "$(readlink "$BASE/current")" || true; }
@@ -104,6 +131,11 @@ case $command in
       fail "Missing $BASE/shared/.env. Create it once on the server (start from .env.example in the release bundle), set VOICE_MODE, VOICE_OPERATOR_TOKEN and provider keys, chmod 600 it, then deploy again."
     fi
     chmod 600 "$BASE/shared/.env"
+    check_public_settings
+    network=$(setting CADENCE_CADDY_NETWORK)
+    if [[ -n $network ]] && ! docker network inspect "$network" >/dev/null 2>&1; then
+      fail "CADENCE_CADDY_NETWORK=$network does not exist. Use the Docker network your Caddy container is on (docker network ls)."
+    fi
     actual=$(sha256sum "$bundle" | cut -d' ' -f1)
     [[ $actual == "$digest" ]] || fail "Upload checksum mismatch (expected $digest, got $actual). Nothing was changed."
     [[ -e $BASE/releases/$release ]] && fail "Release $release already exists on the server. Commit a change or use --rollback."
@@ -116,6 +148,8 @@ case $command in
       ln -sfn "$BASE/releases/$release" "$BASE/current"
       say "Release $release is healthy and live."
       prune
+      domain=$(setting CADENCE_DOMAIN)
+      if [[ -n $domain ]]; then echo "PUBLIC_URL=https://$domain"; fi
     else
       say "Release $release did not become healthy. Recent logs:"
       compose "$release" logs --tail 60 app || true
@@ -146,6 +180,11 @@ case $command in
     say "Live release: $live"
     say "Kept releases: $(ls -1 "$BASE/releases" | sort -r | tr '\n' ' ')"
     compose "$live" ps app
+    domain=$(setting CADENCE_DOMAIN)
+    say "Public address: ${domain:+https://$domain}${domain:-not set (CADENCE_DOMAIN)} · local port 127.0.0.1:$(setting CADENCE_HOST_PORT | grep . || echo 8000)"
+    ;;
+  caddy)
+    caddy_block
     ;;
   logs)
     live=$(current_release)

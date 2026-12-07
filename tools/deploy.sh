@@ -5,6 +5,7 @@
 #   bash tools/deploy.sh --status        show what is live
 #   bash tools/deploy.sh --logs [N]      show the last N app log lines (default 200)
 #   bash tools/deploy.sh --rollback      put the previous release back live
+#   bash tools/deploy.sh --caddy         print the Caddy site block for this server
 #
 # Options: --host NAME (default $CADENCE_DEPLOY_HOST or "surasel"), --skip-checks,
 #          --allow-dirty, --yes (do not ask before restarting the app).
@@ -23,10 +24,11 @@ while (($#)); do
     --status) ACTION=status ;;
     --logs) ACTION=logs; [[ ${2:-} =~ ^[0-9]+$ ]] && { ARG=$2; shift; } ;;
     --rollback) ACTION=rollback ;;
+    --caddy) ACTION=caddy ;;
     --skip-checks) CHECKS=0 ;;
     --allow-dirty) DIRTY=1 ;;
     --yes|-y) YES=1 ;;
-    -h|--help) sed -n 2,13p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -44,7 +46,7 @@ confirm() {
 }
 
 case $ACTION in
-  status|logs) remote "$ACTION" ${ARG:+"$ARG"}; exit ;;
+  status|logs|caddy) remote "$ACTION" ${ARG:+"$ARG"}; exit ;;
   rollback) confirm "Switch $HOST back to the previous release? Any active conversation ends."; remote rollback; exit ;;
 esac
 
@@ -73,11 +75,20 @@ confirm "Upload and restart Cadence on $HOST? Any active conversation ends."
 # Paths are relative to the SSH user's home directory, where the server script keeps ~/cadence.
 "$SSH" "$HOST" 'mkdir -p cadence/incoming'
 "$SCP" -q "$BUNDLE" "$HOST:cadence/incoming/"
-remote deploy "cadence/incoming/$(basename "$BUNDLE")" "$RELEASE" "$DIGEST"
+OUTPUT=$(remote deploy "cadence/incoming/$(basename "$BUNDLE")" "$RELEASE" "$DIGEST" | tee /dev/stderr)
+URL=$(sed -n 's/^PUBLIC_URL=//p' <<<"$OUTPUT" | tail -n1)
 
-cat <<EOF
-
-✓ $RELEASE is live on $HOST (bound to 127.0.0.1:8000 on the server).
-  Open it through a tunnel:   ssh -N -L 8000:127.0.0.1:8000 $HOST   then http://localhost:8000
-  Status / logs / rollback:   bash tools/deploy.sh --status | --logs | --rollback
-EOF
+echo
+echo "✓ $RELEASE is live on $HOST."
+if [[ -n $URL ]]; then
+  # Readiness may answer 503 while providers are unconfigured; any Cadence JSON proves the route works.
+  if curl -sS --max-time 15 "$URL/health/ready" 2>/dev/null | grep -q '"mode"'; then
+    echo "  Public address works: $URL"
+  else
+    echo "  $URL does not reach Cadence yet. Add the site to Caddy (bash tools/deploy.sh --caddy) and reload Caddy."
+  fi
+else
+  echo "  No public address set. Set CADENCE_DOMAIN in the server's ~/cadence/shared/.env, then run --caddy."
+  echo "  Meanwhile, use a tunnel: ssh -N -L 8000:127.0.0.1:8000 $HOST  →  http://localhost:8000"
+fi
+echo "  Status / logs / rollback:  bash tools/deploy.sh --status | --logs | --rollback"
