@@ -1,0 +1,6 @@
+# Host-level Caddy site for the Cadence backend, installed by an administrator as
+# /etc/caddy/sites-enabled/cadence.caddy (same convention as the other projects).
+# Serves the dashboard and API on one origin. Port 8010 because evidence-lab already uses 8000 on this host; keep it equal to CADENCE_HOST_PORT.
+cadence.blublux.com {
+	reverse_proxy 127.0.0.1:8010
+}

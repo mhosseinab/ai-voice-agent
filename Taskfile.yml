@@ -21,7 +21,7 @@ tasks:
     cmds: [bash tools/dev.sh]
 
   deploy:
-    desc: "Deploy committed HEAD to a server over SSH (default host surasel). Pass options after --, e.g. task deploy -- --status"
+    desc: "Deploy main to production via the Deploy backend workflow, or pass -- --status | --logs | --rollback | --caddy"
     interactive: true
     cmds: [bash tools/deploy.sh {{.CLI_ARGS}}]
 
