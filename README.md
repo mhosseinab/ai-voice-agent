@@ -74,7 +74,7 @@ The explicit application/provider proof is `tools/qwen_runtime_proof.py`; its do
 
 ## Configure legacy GPU voice
 
-For the Ubuntu 22.04 VM / RTX 4090 pilot on Vast.ai, use the [private deployment runbook](deploy/vast-ai/README.md). It includes source bundling, protected environment setup, host checks and SSH-tunneled browser access. Preparing these files does not rent a GPU or authorize paid acceptance work.
+Production runs on `surasel` behind its host Caddy: CI builds one image, pushes it to GHCR and deploys that digest over SSH after CI passes on `main`; `bash tools/deploy.sh` triggers it on demand and shows status, logs or rolls back (see [production deployment](deploy/README.md)). For the Ubuntu 22.04 VM / RTX 4090 pilot on Vast.ai, use the [private deployment runbook](deploy/vast-ai/README.md). It includes source bundling, protected environment setup, host checks and SSH-tunneled browser access. Preparing these files does not rent a GPU or authorize paid acceptance work.
 
 The intended pilot host has an NVIDIA GPU. A 24 GB GPU is the plan's starting allocation; this repository has **not** established the minimum VRAM requirement or the resulting latency. Docker needs the NVIDIA Container Toolkit. Chatterbox and Whisper model downloads can take time and disk space.
 

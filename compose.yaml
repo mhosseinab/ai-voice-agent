@@ -12,7 +12,8 @@ services:
       VOICE_BUSINESS_PATH: /app/data/business.json
       VOICE_SPEECH_WORKER_URL: http://speech:8001
     ports:
-      - "127.0.0.1:8000:8000"
+      # Loopback only; a reverse proxy (Caddy) publishes it. Override the host port if 8000 is taken.
+      - "127.0.0.1:${CADENCE_HOST_PORT:-8000}:8000"
     volumes:
       - session-data:/data
     security_opt:
