@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Operate the production backend on demand, from your own machine.
 #
-#   bash tools/deploy.sh             deploy the current main: runs the "Deploy backend" workflow and follows it
+#   bash tools/deploy.sh             deploy the current main: runs the "Deploy app" workflow and follows it
 #   bash tools/deploy.sh --status    live image, previous image, container and readiness on the server
 #   bash tools/deploy.sh --logs [N]  last N app log lines (default 200)
 #   bash tools/deploy.sh --rollback  start the previous image again (no rebuild)
@@ -57,10 +57,10 @@ case $ACTION in
     sha=$("$GH" api "repos/{owner}/{repo}/git/ref/heads/main" --jq .object.sha)
     echo "→ main is at ${sha:0:10}. The workflow deploys it only if CI passed for that commit."
     confirm "Deploy main to production? Any active conversation ends."
-    "$GH" workflow run deploy-backend.yml --ref main
+    "$GH" workflow run deploy-app.yml --ref main
     sleep 5
-    run=$("$GH" run list --workflow deploy-backend.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
-    echo "→ Following run $run (approve it in GitHub if the backend-production environment asks)"
+    run=$("$GH" run list --workflow deploy-app.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
+    echo "→ Following run $run (approve it in GitHub if the production environment asks)"
     "$GH" run watch "$run" --exit-status
     echo "✓ Deployed. Check it with: bash tools/deploy.sh --status"
     ;;

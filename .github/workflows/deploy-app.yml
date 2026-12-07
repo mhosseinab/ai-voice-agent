@@ -1,4 +1,4 @@
-name: Deploy backend
+name: Deploy app
 
 # After CI passes on main, or on demand (tools/deploy.sh / "Run workflow") for the current main.
 on:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-backend-production
+  group: deploy-app-production
   cancel-in-progress: false
 
 jobs:
@@ -72,7 +72,7 @@ jobs:
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    environment: backend-production
+    environment: production
     env:
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
